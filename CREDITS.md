@@ -4,14 +4,24 @@
 
 TamaPoke was created by **Quique Tortosa** — [socquique/TamaPoke](https://github.com/socquique/TamaPoke),
 MIT licensed, © 2026. The firmware, the PMD sprite pipeline, the six-language
-UI, the ES8311 audio bring-up and the browser installer are all his work, and
-this repository is a fork that builds on them.
+UI, the ES8311 audio bring-up and the browser installer are all Quique's work,
+and this repository builds on them.
 
-Everything added in this fork — the move-based battle system, the gym ladders,
-the party and box, the peer-to-peer link, the save backup, the Game Boy synth
-and the expansion to 386 species — sits on top of that foundation and would not
-exist without it.
+## DylanPDao's fork
 
+TamaPoke Duo starts from [DylanPDao/TamaPoke](https://github.com/DylanPDao/TamaPoke),
+a fork that added the move-based battle system, the gym ladders, the party and
+box, the peer-to-peer link, the save backup, the Game Boy synth and the expansion
+to 809 species. The sprite packs offered by the installer are served from that
+project's site.
+
+## Added in TamaPoke Duo
+
+The visiting friend, thirteen mini games, wild battles, volume on the BOOT
+button, manual saving, the new battle, main screen and training scenes, and the
+fixes to LAN battles, saving, sound, touch and drawing speed.
+
+---
 
 TamaPoke is a **non-commercial, personal-use** project. It does not sell or
 commercially redistribute any copyrighted material. Pokémon and all related
@@ -25,8 +35,8 @@ This project is not affiliated with or endorsed by any of those companies.
 | Resource | Source | Use in the project |
 |---|---|---|
 | **All sprites** (idle, walk, sleep, eat, hurt, attack…) | [PMD Sprite Collaboration (PMDCollab/SpriteCollab)](https://github.com/PMDCollab/SpriteCollab) | Mystery-Dungeon-style animated sprites used everywhere: main screen, stat card, minigame, and the Pokédex grid + detail view |
-| **Base stats and learnsets** | [PokéAPI](https://pokeapi.co) | Real stats and level-up moves for all 386 |
-| **Gym badges** (all three regions) | [SteGriff/pokemon-badges](https://github.com/SteGriff/pokemon-badges) | `badges.h`, via `tools/gen_badges.py` — Stephen Griffiths 2011, **CC BY 3.0**, traced from Bulbapedia |
+| **Base stats and learnsets** | [PokéAPI](https://pokeapi.co) | Real stats and level-up moves for every species |
+| **Gym badges** (Kanto to Kalos) | [SteGriff/pokemon-badges](https://github.com/SteGriff/pokemon-badges) | `badges.h`, via `tools/gen_badges.py` — Stephen Griffiths 2011, **CC BY 3.0**, traced from Bulbapedia |
 | **Gym leader teams** (Johto, Hoenn) | [pret/pokecrystal](https://github.com/pret/pokecrystal), [pret/pokeemerald](https://github.com/pret/pokeemerald) | Verified against the games' own trainer tables by `tools/verify_rosters.py` — no art is taken, only the team data |
 
 The **SpriteCollab** sprites are the work of its community of artists under their
@@ -78,13 +88,22 @@ second to run.
 
 ## Battle backgrounds
 
-`tools/backs/*.png` — twelve 240x112 scenes, one day and one night per biome,
-packed into `backs.h` by `tools/gen_backs.py`.
+`tools/backs/*.png` — twelve 240x112 scenes, one day and one night per biome.
+Original art made for this fork: `tools/draw_backs.py` draws every pixel
+and `tools/gen_backs.py` packs them into `backs.h`. Nothing is traced, sampled or
+downloaded. They replaced an earlier set whose origin was not known.
 
-**Provenance not established.** These were supplied for the project rather than
-sourced by it. Before this repo goes public, confirm where they came from and
-under what licence, the same way the PMD sprites are accounted for above — and
-replace them if that cannot be answered.
+## Main screen scenes
+
+`tools/home/*.png` — six places at four times of day, 240x156. Original art made for
+this fork: `tools/draw_home.py` draws every pixel and `tools/gen_home.py` packs them
+into `home.h`. Nothing is traced, sampled or downloaded.
+
+## Training game scenes
+
+`tools/training/*.png` — three places by day and night, 240x234. Original art made for
+this fork: `tools/draw_training.py` draws every pixel and `tools/gen_training.py` packs
+them into `training.h`. Nothing is traced, sampled or downloaded.
 
 ## Gym badge artwork
 

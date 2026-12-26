@@ -194,6 +194,67 @@ int main(){
     ck(A.state==LINK_LOST, "and the sender too");
   }
 
+  // --- thinking is not leaving ---------------------------------------------
+  // Nothing was sent between READY and somebody's first move, so two players
+  // reading their menus for 12 s each declared the other gone. Found on boards:
+  // "they connected, the battle started, then it disconnected".
+  {
+    pair(true,false); run(3000);
+    run(LINK_BATTLE_TIMEOUT_MS * 5);
+    ck(A.state==LINK_READY && B.state==LINK_READY,
+       "a minute of nobody choosing does not end the fight");
+    B.sendAct(1);
+    run(LINK_BATTLE_TIMEOUT_MS * 3);
+    ck(B.state==LINK_WAITING && A.hasPeerAct(),
+       "nor does the host taking its time after the guest has moved");
+    LinkResult r{}; r.hostHp=10; r.guestHp=10;
+    A.sendResult((const uint8_t*)&r, sizeof(r));
+    run(LINK_BATTLE_TIMEOUT_MS * 3);
+    ck(A.state==LINK_READY && B.state==LINK_READY && B.turn==A.turn,
+       "nor the guest reading the result");
+    dropEvery=2; run(LINK_BATTLE_TIMEOUT_MS * 3); dropEvery=0;
+    ck(A.ready() && B.ready(), "and half the pings being lost does not matter");
+    deaf=true; run(LINK_BATTLE_TIMEOUT_MS + 2000); deaf=false;
+    ck(A.state==LINK_LOST && A.lost==LL_SILENT, "real silence still ends it, and says why");
+  }
+
+  // --- a late squad does not cancel a move -----------------------------------
+  {
+    pair(true,false); run(3000);
+    deaf=true; B.sendAct(1);
+    uint8_t p[2 + 1 + sizeof(LinkMon)] = { LM_SQUAD, (uint8_t)(1 + sizeof(LinkMon)), 0 };
+    memcpy(p + 3, &A.mine[0], sizeof(LinkMon));
+    B.onPacket(p, sizeof(p));
+    ck(B.state==LINK_WAITING && B.txLive, "a repeated squad leaves the pending move alone");
+    deaf=false; run(1500);
+    ck(A.hasPeerAct(), "so it is still resent and arrives");
+  }
+
+  // --- the END frame itself can be lost --------------------------------------
+  {
+    pair(true,false); run(3000);
+    deaf=true; A.sendEnd(true); deaf=false;
+    run(1500);
+    ck(B.state==LINK_DONE && !B.youWon, "a lost ending is said again");
+  }
+
+  // --- the peer starts over --------------------------------------------------
+  {
+    pair(true,false); run(3000);
+    A.begin(true,"A"); A.id=0x1111; A.addMon(mon(6,50,"BLAZE")); A.tick(T); A.start();
+    run(2000);
+    ck(B.state==LINK_LOST && B.lost==LL_RESTARTED, "a peer that restarted ends the stale fight");
+    B.begin(false,"B"); B.id=0x2222; B.addMon(mon(65,50,"SPOON")); B.tick(T); B.start();
+    run(3000);
+    ck(A.ready() && B.ready(), "and the two can pair again");
+  }
+
+  // --- each side learns the OTHER's name -------------------------------------
+  {
+    dropEvery=3; pair(true,false); run(4000); dropEvery=0;
+    ck(!strcmp(A.peerName,"B") && !strcmp(B.peerName,"A"), "names do not bounce back");
+  }
+
   // --- rematch keeps the squads and resets the turn ------------------------
   {
     pair(true,false);

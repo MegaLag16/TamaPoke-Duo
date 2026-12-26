@@ -5,6 +5,7 @@
 #include "Arduino_GFX_Library.h"
 #include "Preferences.h"
 #include "pet.h"
+#include "minigames.h"
 #include "party.h"
 #include "battle.h"
 #include <chrono>
@@ -137,9 +138,11 @@ void nvsSave(const char *path) {
 // the sketch
 void emuSetSpriteDir(const char *);
 void startBattle(int16_t dex, uint8_t lvl);
+bool startWildBattle();
+void handleVolumeButton(uint32_t now);
 extern Combatant btlYou, btlFoe;
 extern uint32_t btlLungeUntil[2], btlHitUntil[2];
-extern uint8_t btlMenu;
+extern uint8_t btlMenu; extern uint8_t btlMsgCount;
 void startTrainerBattle(uint8_t idx, bool hard);
 void onTap(int16_t x, int16_t y);   // the first-boot shots tap their way in
 extern bool gymOpen, playerOpen;
@@ -156,6 +159,7 @@ extern bool gShowAllAvatars;
 #define PICK_LAN 0xFF
 uint8_t squadCap(uint8_t, bool);
 #include "link.h"
+#include "friends.h"
 extern Link lan;
 void startLinkBattle();
 extern uint8_t playerPage;
@@ -226,6 +230,19 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   if (!strcmp(screen, "starter")) onTap(233, 108 + 30);        // KANTO
   if (!strcmp(screen, "starterj")) onTap(233, 108 + 72 + 30);  // JOHTO
   for (int i = 0; i < 2; i++) loop();          // pick up the sprite for the new species
+  if (!strcmp(screen, "main") || !strcmp(screen, "friend")) {
+    for (int i = 0; i < 6; i++) { emuSkip(1000); loop(); }   // let the medal banner go
+    pet.lastSeenEpoch = 13 * 3600;             // by day
+  }
+  if (!strcmp(screen, "friend")) {             // two on the main screen
+    PartyMon m; m.dex = 25; m.level = 36;
+    m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
+    party.replaceAt(0, m);
+    friends.newDay(1);
+    friends.invite(pet, 0);
+    for (int i = 0; i < 120; i++) { emuSkip(33); loop(); }
+    pet.lastSeenEpoch = 13 * 3600;
+  }
   cardOpen = galleryOpen = clockOpen = kbOpen = false;
   menuOpen = partyOpen = partyPick = trainOpen = movePickOpen = false;
   if (!strcmp(screen, "battle"))      { cardOpen = true; cardPage = 1; }
@@ -248,11 +265,26 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strcmp(screen, "clock"))   clockOpen = true;
   else if (!strcmp(screen, "menu"))    menuOpen = true;
   else if (!strcmp(screen, "train"))   trainOpen = true;
+  // mini = the picker, minip = its second page, mini0..mini12 = a game; r = its
+  // ready screen, e = its results
+  else if (!strncmp(screen, "mini", 4)) {
+    mgOpenPicker();
+    if (screen[4] == 'p') mgSwipe(-1);
+    else if (screen[4]) {
+      int g = atoi(screen + 4);
+      char how = screen[strlen(screen) - 1];
+      mgStart(g);
+      if (how != 'r') mgTap(MG_START_X + 9, MG_START_Y + 9);
+      for (int i = 0; i < 60; i++) { emuSkip(70); mgRender(); }
+      if (how == 'e') { mg.score = 12; mg.over = true; for (int i = 0; i < 12; i++) { emuSkip(70); mgRender(); } }
+    }
+  }
   else if (!strcmp(screen, "moves"))   { cardOpen = true; cardPage = 2; }
   else if (!strcmp(screen, "movepick")) { movePickOpen = true; }
   else if (!strcmp(screen, "battle2")) { startBattle(9, 50); }
   else if (!strcmp(screen, "btlmenu")) { startTrainerBattle(3, false); }
   else if (!strcmp(screen, "btlswitch")) { startTrainerBattle(3, false); btlMenu = 2; }
+  else if (!strcmp(screen, "btlrun")) { startTrainerBattle(3, false); btlMsgCount = 0; btlMenu = 3; }
   else if (!strcmp(screen, "btlmoves")) { startTrainerBattle(3, false); btlMenu = 1; }
   else if (!strcmp(screen, "battleanim")) {
     startBattle(9, 50);
@@ -278,14 +310,19 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     pickDefault(squadCap(PICK_LAN, false));
     pickOpen = true;
   }
+  else if (!strcmp(screen, "wild"))   { pet.energy = 80; startWildBattle(); }
+  else if (!strcmp(screen, "volume")) {
+    uint32_t t = millis() + 1000;      // past the bounce window that boot opens
+    emuBoot(true); handleVolumeButton(t); emuBoot(false); handleVolumeButton(t + 100);
+  }
   else if (!strcmp(screen, "lanlost")) { lanOpen = true; lan.begin(true,"D"); lan.state = LINK_LOST; }
   else if (!strcmp(screen, "lanready") || !strcmp(screen, "lanbattle") ||
            !strcmp(screen, "landone") || !strcmp(screen, "lanwait")) {
     // No radio here, so the pairing is faked at the point the radio would have
     // finished it: both squads present, state READY. Everything past this --
     // layout, the battle screen, the guest's restrictions -- is the real code.
-    pet.renameTrainer("DYLAN");
-    lan.begin(true, "DYLAN");
+    pet.renameTrainer("RED");
+    lan.begin(true, "RED");
     snprintf(lan.peerName, sizeof(lan.peerName), "%s", "MISTY");
     static const int mineDex[] = {9, 25, 143}, theirDex[] = {6, 65, 131};
     for (int i = 0; i < 3; i++) {
@@ -353,13 +390,13 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strcmp(screen, "gymshard")) { gymOpen = true; gymHard = true; pet.badgesHard = 0x03; }
   else if (!strcmp(screen, "speed")) { startSpeedGame(); }
   else if (!strcmp(screen, "avatars")) {
-    pet.renameTrainer("DYLAN");
+    pet.renameTrainer("RED");
     playerOpen = true;
     gShowAllAvatars = true;
   }
-  else if (!strcmp(screen, "player")) { pet.renameTrainer("DYLAN"); pet.badges = 0xBF; pet.badgesHard = 0x0A; pet.streak = 5; playerOpen = true; }
+  else if (!strcmp(screen, "player")) { pet.renameTrainer("RED"); pet.badges = 0xBF; pet.badgesHard = 0x0A; pet.streak = 5; playerOpen = true; }
   else if (!strcmp(screen, "player2")) {
-    pet.renameTrainer("DYLAN");
+    pet.renameTrainer("RED");
     pet.badgesX[0] = 0x3F; pet.badgesHardX[0] = 0x05;   // Johto
     playerOpen = true; playerPage = 1;
   }
@@ -451,6 +488,8 @@ int main(int argc, char **argv) {
         g_touchX = e.motion.x / scale; g_touchY = e.motion.y / scale;
         emuFireInterrupt();
       } else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) run = false;
+      else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && e.key.keysym.sym == SDLK_v)
+        emuBoot(e.type == SDL_KEYDOWN);          // V is the BOOT side button
     }
     pumpStdin();
     loop();

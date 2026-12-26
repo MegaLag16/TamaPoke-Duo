@@ -21,22 +21,25 @@ enum Sfx : uint8_t {
   SFX_SUPER,    // super effective
   SFX_FAINT,    // something goes down
   SFX_VICTORY,  // the fight is won
+  // mini games: the four pads of the pattern game (in order), and a jump
+  SFX_PAD1, SFX_PAD2, SFX_PAD3, SFX_PAD4,
+  SFX_JUMP,
   SFX_COUNT
 };
 
-// Background music. One square-wave voice and a single blocking audio task, so
-// this is not mixed with the effects -- the task plays the tune a note at a
-// time and hands the voice to any effect that arrives, resuming after. An
-// effect therefore always cuts through, which is what you want anyway.
-enum Music : uint8_t { MUS_NONE = 0, MUS_BATTLE, MUS_VICTORY };
+// Background music. It keeps playing under the effects: see audioseq.h.
+// MUS_VICTORY plays once and stops; the battle themes loop.
+enum Music : uint8_t { MUS_NONE = 0, MUS_BATTLE, MUS_VICTORY, MUS_WILD, MUS_RHYTHM, MUS_COUNT };
 void audioMusic(uint8_t id);
 
 // 0..10. Stored, and applied as the square wave's amplitude; 0 is silence
 // without disabling the system, which is what a mute expects to do.
-void audioSetVolume(uint8_t v);
+// `store` false changes it without the flash write, for a button being held.
+void audioSetVolume(uint8_t v, bool store = true);
 uint8_t audioVolume();
 
 void audioBegin();          // init ES8311 + I2S + amplificador + tarea de audio
 void sfxPlay(uint8_t id);   // encola un efecto (no bloquea el loop)
 void audioSetEnabled(bool on);
 bool audioEnabled();
+uint32_t audioGaps();       // times the speaker ran out of samples (HEALTH)

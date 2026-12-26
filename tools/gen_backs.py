@@ -4,18 +4,12 @@
     python3 tools/gen_backs.py
 
 Twelve 240x112 scenes, one day and one night per biome, packed 8bpp indexed
-with a per-image RGB565 palette. 8bpp rather than 4bpp because the worst image
-uses 65 colours and quantising a background to 16 would band the gradients;
-315 KB in flash is affordable and it means a battle still looks like somewhere
-even on a board with no SD card, which the streamed creature sprites cannot.
+with a per-image RGB565 palette. They are original art: tools/draw_backs.py
+draws the PNGs. 315 KB in flash means a battle still looks like somewhere even
+on a board with no SD card, which the streamed creature sprites cannot.
 
 The rows are emitted as-is. The drawing side turns them into runs of identical
-indices at draw time -- this art is flat pixel art with long horizontal runs, so
-that is far cheaper than a fillRect per pixel.
-
-Biome mapping is by closest available scene: dex.h has six biomes and the art
-has ten kinds, so forest borrows PATH (a wooded route) and volcano borrows CAVE
-(the only rocky interior). Nothing is volcanic in the set.
+indices at draw time, so flat art with long horizontal runs is the cheap kind.
 """
 import os
 import struct
@@ -27,12 +21,12 @@ OUT = os.path.join(HERE, '..', 'backs.h')
 
 # biome index in dex.h -> (day file, night file)
 BIOMES = [
-    ('TALL GRASS', 'pradera / meadow'),
-    ('BEACH',      'playa / beach'),
-    ('PATH',       'bosque / forest -- a wooded route is the closest scene'),
-    ('CAVE',       'volcan / volcano -- no volcanic scene exists; rock is closest'),
-    ('MOUNTAIN',   'montana / mountain'),
-    ('SNOW',       'nieve / snow'),
+    ('meadow',   'pradera'),
+    ('beach',    'playa'),
+    ('forest',   'bosque'),
+    ('volcano',  'volcan'),
+    ('mountain', 'montana'),
+    ('snow',     'nieve'),
 ]
 
 
@@ -95,7 +89,7 @@ def main():
     names = []
     total = 0
     for bi, (base, note) in enumerate(BIOMES):
-        for ni, suffix in enumerate(('', ' NIGHT')):
+        for ni, suffix in enumerate(('', '-night')):
             path = os.path.join(SRC, base + suffix + '.png')
             w, h, ch, rows = read_png(path)
             pal, idx = to_indexed(w, h, ch, rows)

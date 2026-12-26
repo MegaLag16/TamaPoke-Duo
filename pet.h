@@ -1,6 +1,11 @@
 #pragma once
 #include <Arduino.h>
 #include <Preferences.h>
+
+// 1 = an action is saved a few seconds after you stop tapping; 0 = at once.
+#ifndef DEFER_SAVES
+#define DEFER_SAVES 1
+#endif
 #include "dex.h"
 #include "trainers.h"   // GYM_REGIONS sizes the badge masks
 #include "party.h"
@@ -10,6 +15,7 @@
 #define PET_TICK_MS 60000UL
 // Minutos de juego por nivel. Con 60, CHARMANDER evoluciona a las ~16 h
 // de juego con cuidado perfecto. Baja a 1 para ver evoluciones al momento.
+#define MINI_GAMES 13                      // = MG_COUNT (minigames.h). Add at the end only: the saved records are by number
 #define MINUTES_PER_LEVEL 60
 #define MAX_LEVEL 100              // reached at 4d 3h; see level()
 #define EAT_ANIM_MS 2500UL
@@ -64,6 +70,9 @@ uint8_t moveUnlockLevel(int16_t dex, uint8_t idx);
 //
 // uint16_t, not uint8_t. REGION_COUNT is 5 today and this project has been
 // bitten five separate times by a width chosen for the current size of the dex.
+int16_t pickWildSpecies(uint8_t region, uint8_t lvl);
+#define WILD_ENERGY_MIN 15   // below this it is too tired to go looking
+#define WILD_ENERGY_COST 5
 extern uint16_t gRegionArt;
 static_assert(REGION_COUNT <= 16, "gRegionArt needs a bit per region");
 
@@ -80,6 +89,26 @@ uint8_t regionOfDex(int16_t d);
 // pack is missing. The egg pill cycles with this rather than (region + 1) %
 // REGION_COUNT, which would land on a locked region and silently do nothing.
 uint8_t nextAvailableRegion(uint8_t from);
+
+// The creature's connection to the save file, which must never follow a COPY.
+//
+// Preferences is a bare NVS handle with a destructor that closes it, and the
+// compiler's copy shares the handle. buildSquad() did `Pet tmp = pet;` to cap a
+// level, tmp went out of scope, and that closed the REAL pet's handle: from the
+// first battle after power-on every save was refused without a word, and the next
+// restart brought back the creature from before it -- at the right level, since
+// syncClock() ages it to the present, but un-evolved. That is "I updated and my
+// CHARMELEON is a CHARMANDER again". squadcopy_test pins it.
+//
+// So a copy starts closed (and a Pet that was never begin()'d does not write),
+// and assigning over a Pet leaves its own connection alone.
+class PetStore : public Preferences {
+public:
+  bool opened = false;
+  PetStore() {}
+  PetStore(const PetStore &) : Preferences() {}
+  PetStore &operator=(const PetStore &) { return *this; }
+};
 
 class Pet {
 public:
@@ -130,9 +159,16 @@ public:
   uint16_t lastMilestone = 0;  // hito de racha ya celebrado
   uint16_t gameHi = 0;     // record del minijuego (del jugador)
   uint16_t strHi = 0;      // record de golpes al saco
+  uint16_t miniHi[MINI_GAMES] = { 0 };   // best score in each mini game (the player's)
 
   void begin();                 // carga estado de NVS (o crea el primer huevo)
   void update(uint32_t nowMs);  // llamar en cada loop()
+  // Minutes played with the board on, for what runs beside the pet (friends.h).
+  // The time it was switched off is not in here.
+  uint32_t liveMinutes = 0;
+  // Extra points for whatever is trained while a stronger friend is visiting; the
+  // sketch keeps it up to date. The IV ceiling still holds.
+  uint8_t buddyBonus = 0;
 
   // Acciones (botones tactiles)
   void feed();              // baya roja (compatibilidad)
@@ -147,6 +183,11 @@ public:
   // Reaction test: its own trainer, so the ball game can go back to being purely
   // about joy instead of doubling as a stat grind.
   uint8_t trainSpeed(uint16_t hits);
+  // One round of a mini game. `kind` is what it feeds: 0 STR, 1 SPD, 2 DEF,
+  // 3 joy. Returns what was gained. A stat rises by at most 9 a round, half of
+  // what its own trainer gives, so these add to training rather than replace it.
+  uint8_t playMini(uint8_t game, uint8_t kind, uint16_t score);
+  static uint8_t miniWorth(uint8_t kind, uint8_t game, uint16_t score);   // before the IV cap
   // What beating a gym leader is worth. Random WHICH stat, but only among the
   // ones with room left -- a random grant that landed on an already-capped stat
   // would silently evaporate, which reads as a bug rather than as luck. Writes
@@ -303,6 +344,8 @@ public:
   // has already earned its farewell costs nothing: it is then just the button.
   void startRetire();
   bool canRetireNow() const;
+  bool canWildBattle() const;      // awake, hatched and not worn out
+  void spendWildBattle();          // the energy an encounter costs
   bool retireIsFree() const { return canFarewellNow(); }
   // Was the retire NOW IN PROGRESS an early one? THE single answer, asked by
   // snapshotForParty() and by the tests. Distinct from retireIsFree(), which asks
@@ -416,9 +459,22 @@ public:
   // autosave to notice. Defined out of line: save() is private and declared
   // further down.
   void saveNow();
+  // The player's own SAVE button: saves, then reads the save back through a
+  // connection of its own and compares. Only true if it is really there.
+  bool saveChecked();
+  // For a change the player just made with a tap. With DEFER_SAVES the write
+  // waits until the finger has been away a moment (see saveMoment() in the
+  // sketch), because it freezes the screen; a power cut in those seconds loses
+  // that action. Set DEFER_SAVES to 0 to write on the spot, as before.
+  //
+  // Only for everyday care. Hatching, evolving, badges and anything that ends a
+  // creature still call save() directly.
+  void saveSoon();
+  bool saveSoonPending() const { return pendingSave && saveAsked; }
 
 private:
-  Preferences prefs;
+  bool saveAsked = false;   // pendingSave came from saveSoon(), not the autosave
+  PetStore prefs;           // prefs.opened: see below
   // A Pet that was never begin()'d MUST NOT WRITE. Nothing enforced that, and
   // the battle code builds its opponent as a throwaway Pet:
   //
@@ -433,7 +489,6 @@ private:
   //
   // The rule belongs here rather than at the call sites: every future throwaway
   // Pet is covered without anyone having to remember.
-  bool opened = false;
   uint32_t lastTick = 0;
   uint32_t eatUntil = 0;
   uint32_t heartUntil = 0;

@@ -55,6 +55,21 @@ int main(){
     ck(abs((int)want - cross) < (int)want / 20, "the pitch is within 5% of the request");
   }
 
+  // --- VOLUME. 10 is what 5 used to be, and every step down is about 2.5 dB
+  {
+    int peak[11]; bool even = true;
+    for (int v = 0; v <= 10; v++) {
+      GbSynth s; s.note(0, 1500, 2, 15, 0, 0, 100);
+      std::vector<int16_t> buf(2000); s.render(buf.data(), buf.size(), v);
+      peak[v] = 0; for (int16_t x : buf) if (x > peak[v]) peak[v] = x;
+      if (v > 1) { double db = 20 * log10((double)peak[v] / peak[v - 1]); even &= db > 2.2 && db < 2.8; }
+    }
+    ck(peak[0] == 0, "volume 0 is silence");
+    ck(peak[10] == 15 * 750, "volume 10 is as loud as 5 used to be");
+    ck(peak[1] > 0 && peak[1] * 2 < 15 * 150, "volume 1 is less than half of what it was");
+    ck(even, "every step up sounds like the same step");
+  }
+
   // --- ENVELOPES. A flat note is a beep; a decaying one is an instrument.
   {
     GbSynth s; s.note(0, 1500, 2, 15, -1, 1, 500);

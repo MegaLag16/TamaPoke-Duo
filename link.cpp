@@ -11,7 +11,7 @@
 // Hello body. Laid out once, here, because every field in it is something the
 // two sides must agree on before a single turn is resolved.
 #define HB_PROTO 0
-#define HB_FLAGS 1        // bit0: I am offering to host
+#define HB_FLAGS 1        // bit0: I am offering to host, bit1: I have heard you
 #define HB_COUNT 2        // how many creatures my squad has
 #define HB_ID 3           // 2 bytes, breaks a two-host tie
 #define HB_BUILD 5        // 2 bytes, table compatibility
@@ -30,6 +30,10 @@ uint16_t linkBuildTag() {
   };
   for (uint16_t b : bits) { h ^= b; h *= 16777619u; }
   return (uint16_t)(h ^ (h >> 16));
+}
+
+bool linkIsHello(const uint8_t *buf, uint8_t len) {
+  return len == HDR + HB_LEN && buf[0] == LM_HELLO && buf[1] == HB_LEN;
 }
 
 uint8_t linkSafeMove(uint8_t m) { return m < MOVE_COUNT ? m : 0; }
@@ -92,14 +96,14 @@ static void sendHello(Link &l) {
   uint8_t b[HB_LEN];
   memset(b, 0, sizeof(b));
   b[HB_PROTO] = LINK_PROTO;
-  b[HB_FLAGS] = l.isHost ? 1 : 0;
+  b[HB_FLAGS] = (l.isHost ? 1 : 0) | (l.state != LINK_HANDSHAKE ? 2 : 0);
   b[HB_COUNT] = l.mineN;
   b[HB_ID] = (uint8_t)(l.id & 0xFF);
   b[HB_ID + 1] = (uint8_t)(l.id >> 8);
   uint16_t tag = linkBuildTag();
   b[HB_BUILD] = (uint8_t)(tag & 0xFF);
   b[HB_BUILD + 1] = (uint8_t)(tag >> 8);
-  memcpy(b + HB_NAME, l.peerName, LINK_NAME_LEN);
+  memcpy(b + HB_NAME, l.myName, LINK_NAME_LEN);
   put(l, LM_HELLO, b, HB_LEN);
 }
 
@@ -143,7 +147,13 @@ void Link::begin(bool host, const char *myName) {
   sawRx = false;
   armed = false;
   peerName[0] = 0;
-  (void)myName;
+  // Kept apart from peerName. They used to share one buffer, so the first hello
+  // to arrive overwrote our name with theirs and every resend sent it back.
+  snprintf(this->myName, sizeof(this->myName), "%s", myName ? myName : "");
+  lost = LL_NONE;
+  bareHellos = 0;
+  endLeft = 0;
+  pingAt = 0;
 }
 
 void Link::addMon(const LinkMon &m) {
@@ -181,6 +191,7 @@ void Link::sendResult(const uint8_t *blob, uint8_t len) {
 void Link::sendEnd(bool hostWon) {
   uint8_t b = hostWon ? 1 : 0;
   put(*this, LM_END, &b, 1, true);
+  endLeft = LINK_END_REPEATS;
   youWon = isHost ? hostWon : !hostWon;
   state = LINK_DONE;
 }
@@ -189,6 +200,7 @@ void Link::sendBye() {
   if (state == LINK_OFF) return;
   put(*this, LM_BYE, nullptr, 0);
   txLive = false;
+  lost = LL_LEFT;
   state = LINK_LOST;
 }
 
@@ -208,14 +220,26 @@ void Link::rearm() {
   resultNew = false;
   youWon = false;
   txLive = false;
+  endLeft = 0;
   state = LINK_READY;
 }
 
 // Resend what we last said, and give up on a peer that has gone quiet. Called
 // once a frame; `now` is passed in so a test can drive time directly.
 void Link::tick(uint32_t now) {
-  if (!live() || state == LINK_DONE) return;
-  if (!armed) { armed = true; lastRx = now; txAt = now; }
+  if (!live()) return;
+  if (state == LINK_DONE) {
+    // No deadline once the fight is over, but the END itself can be the frame
+    // the radio drops, and then the loser sits waiting for a turn that is never
+    // coming. Say it a few more times.
+    if (endLeft && txLive && now - txAt >= LINK_RESEND_MS) {
+      txAt = now;
+      endLeft--;
+      rawSend(*this, tx, txN);
+    }
+    return;
+  }
+  if (!armed) { armed = true; lastRx = now; txAt = now; pingAt = now; }
   if (sawRx) { sawRx = false; lastRx = now; }
 
   uint32_t limit = (state == LINK_READY || state == LINK_WAITING)
@@ -224,9 +248,17 @@ void Link::tick(uint32_t now) {
     // A peer that walked out of range, powered off, or was never there at all.
     // Reported, never waited on forever -- the old behaviour was a hang, which
     // is indistinguishable from a crash.
+    lost = LL_SILENT;
     state = LINK_LOST;
     txLive = false;
     return;
+  }
+
+  // Sent whether or not something is being resent: the host's last RESULT keeps
+  // going out, but a guest that has just read it has nothing live at all.
+  if ((state == LINK_READY || state == LINK_WAITING) && now - pingAt >= LINK_PING_MS) {
+    pingAt = now;
+    put(*this, LM_PING, nullptr, 0);
   }
 
   // Derived from our id, so the two sides never settle into the same rhythm as
@@ -251,11 +283,28 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
   if (n > LINK_MAX_PAYLOAD || (uint16_t)HDR + n > len) return;   // truncated
   const uint8_t *body = buf + HDR;
   if (state == LINK_REFUSED) return;   // an incompatible peer stays refused
+  // Over is over. Without this a squad or hello still queued behind a goodbye
+  // walked a finished link back to life.
+  if (state == LINK_LOST || state == LINK_OFF) return;
   sawRx = true;    // proof of life. onPacket has no clock, so tick() stamps it
 
   switch (type) {
     case LM_HELLO: {
       if (n < HB_LEN) return;
+      // A hello WITHOUT the "heard you" bit comes from a side that has not met
+      // us. Mid-fight that means the peer rebooted or backed out and is pairing
+      // again, and answering it with our squad left it searching forever while
+      // we sat in a dead battle. Two are needed, so that one frame delayed from
+      // our own pairing cannot end a good fight.
+      if (state == LINK_READY || state == LINK_WAITING || state == LINK_DONE) {
+        if (body[HB_FLAGS] & 2) bareHellos = 0;
+        else if (++bareHellos >= 2) {
+          txLive = false;
+          lost = LL_RESTARTED;
+          state = LINK_LOST;
+          return;
+        }
+      }
       protoTheirs = body[HB_PROTO];
       // A version mismatch is REFUSED, loudly. A silent desync mid-battle is
       // far worse than not connecting: both sides would render different fights.
@@ -297,6 +346,9 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
     }
     case LM_SQUAD: {
       if (n < 1 + sizeof(LinkMon)) return;
+      // Late or repeated once the fight is on. It used to fall through to the
+      // bottom and set READY again, which cancelled a move waiting to be resent.
+      if (state == LINK_READY || state == LINK_WAITING || state == LINK_DONE) return;
       uint8_t idx = body[0];
       if (idx >= TRAINER_TEAM_MAX) return;
       memcpy(&theirs[idx], body + 1, sizeof(LinkMon));
@@ -344,8 +396,11 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       txLive = false;
       state = LINK_DONE;
       return;
+    case LM_PING:
+      return;                          // sawRx above is the whole message
     case LM_BYE:
       txLive = false;
+      lost = LL_LEFT;
       state = LINK_LOST;
       return;
     case LM_REMATCH:

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenera web/firmware/tamapoke.bin (firmware combinado) para el instalador web.
+# Regenera docs/firmware/tamapoke.bin (firmware combinado) para el instalador web.
 # Uso: bash tools/build_web.sh
 set -e
 cd "$(dirname "$0")/.."
@@ -12,7 +12,7 @@ B=build/esp32.esp32.esp32s3
 echo "Fusionando binarios..."
 # esptool is not on PATH; the Arduino core ships one and that is the version
 # that matches the build we just made.
-ESPTOOL="$(ls ~/Library/Arduino15/packages/esp32/tools/esptool_py/*/esptool 2>/dev/null | head -1)"
+ESPTOOL="$(ls ~/Library/Arduino15/packages/esp32/tools/esptool_py/*/esptool ~/.arduino15/packages/esp32/tools/esptool_py/*/esptool 2>/dev/null | head -1)"
 [ -z "$ESPTOOL" ] && ESPTOOL="$(command -v esptool.py || command -v esptool)"
 [ -z "$ESPTOOL" ] && { echo "no esptool found"; exit 1; }
 
@@ -23,27 +23,27 @@ ESPTOOL="$(ls ~/Library/Arduino15/packages/esp32/tools/esptool_py/*/esptool 2>/d
 # new_install_prompt_erase:false does not prevent it (that flag only governs the
 # extra full-chip erase prompt). Shipping the parts at their own offsets leaves
 # 0x9000..0xE000 alone, exactly as arduino-cli's USB upload always has.
-cp "$B/TamaPoke.ino.bootloader.bin" web/firmware/bootloader.bin
-cp "$B/TamaPoke.ino.partitions.bin" web/firmware/partitions.bin
-cp "$B/boot_app0.bin"               web/firmware/boot_app0.bin
-cp "$B/TamaPoke.ino.bin"            web/firmware/app.bin
+cp "$B/TamaPoke-Duo.ino.bootloader.bin" docs/firmware/bootloader.bin
+cp "$B/TamaPoke-Duo.ino.partitions.bin" docs/firmware/partitions.bin
+cp "$B/boot_app0.bin"               docs/firmware/boot_app0.bin
+cp "$B/TamaPoke-Duo.ino.bin"            docs/firmware/app.bin
 
 # Still merged for anyone flashing a BLANK board from the command line in one
 # shot. It is deliberately NOT in the manifest: it would erase the save.
-"$ESPTOOL" --chip esp32s3 merge-bin -o web/firmware/tamapoke.bin \
-  0x0     "$B/TamaPoke.ino.bootloader.bin" \
-  0x8000  "$B/TamaPoke.ino.partitions.bin" \
+"$ESPTOOL" --chip esp32s3 merge-bin -o docs/firmware/tamapoke.bin \
+  0x0     "$B/TamaPoke-Duo.ino.bootloader.bin" \
+  0x8000  "$B/TamaPoke-Duo.ino.partitions.bin" \
   0xe000  "$B/boot_app0.bin" \
-  0x10000 "$B/TamaPoke.ino.bin"
+  0x10000 "$B/TamaPoke-Duo.ino.bin"
 
-echo "OK -> web/firmware/ (4 parts + tamapoke.bin for a blank board)"
+echo "OK -> docs/firmware/ (4 parts + tamapoke.bin for a blank board)"
 
 # The manifest version is what the installer shows people; keeping it in step
 # with FW_VERSION by hand is exactly the sort of thing that silently rots.
-FW="$(grep -o '"[0-9.]*"' TamaPoke.ino | head -1 | tr -d '"')"
+FW="$(grep -o '"[0-9.]*"' TamaPoke-Duo.ino | head -1 | tr -d '"')"
 python3 - "$FW" <<'PYEOF'
 import json, sys
-m = json.load(open('web/manifest.json'))
+m = json.load(open('docs/manifest.json'))
 m['version'] = sys.argv[1]
 # Four parts at their own offsets, never one image at 0 -- see the comment above
 # the copies. The gap between 0x8000+partitions and 0xe000 is where NVS lives
@@ -72,7 +72,7 @@ m['builds'] = [{
 # This was set to False on purpose once, on the belief that the name meant what
 # it says. It destroyed two real saves. Do not "fix" it back.
 m['new_install_prompt_erase'] = True
-json.dump(m, open('web/manifest.json', 'w'), indent=2)
+json.dump(m, open('docs/manifest.json', 'w'), indent=2)
 print('manifest version -> ' + sys.argv[1])
 PYEOF
 
@@ -80,5 +80,15 @@ PYEOF
 echo "Checking the installer cannot erase a save..."
 python3 tools/check_installer.py || { echo "installer would wipe saves -- refusing"; exit 1; }
 
-echo "Empaquetando sprites..."
-python3 tools/pack_bundle.py
+# The page links to these two, as .txt so that browsers show them
+cp LICENSE docs/LICENSE.txt
+cp CREDITS.md docs/CREDITS.txt
+
+# Only when the sprites have been fetched. Without packs of its own the page
+# uses the ones on DylanPDao's site.
+if ls tools/sdcard/mons/*.bin >/dev/null 2>&1; then
+  echo "Packing sprites..."
+  python3 tools/pack_bundle.py
+else
+  echo "No sprites in tools/sdcard/mons, so no sprite packs were built."
+fi

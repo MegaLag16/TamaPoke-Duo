@@ -130,6 +130,52 @@ enum StrId : uint8_t {
   S_RELEASE_GONE,   // ...and the warning under it: this one does not come back
   S_BOX_TAKE,       // box detail sheet: move this creature into the party
   S_RETIRE_GONE,    // retire confirm: an early retire is not banked either
+  S_LAN_SILENT,     // the link died of silence, not because they left
+  S_WILD,           // menu row: fight something from the wild
+  S_WILD_APPEARS,   // "A wild %s appeared!"
+  // Mini games. The six names go on 118 px tiles: nine letters at most.
+  S_MG_TITLE,
+  S_MG_N0, S_MG_N1, S_MG_N2, S_MG_N3, S_MG_N4, S_MG_N5,
+  S_MG_STR,         // what a game trains, short; the others reuse S_STAT_* and S_BAR_JOY
+  S_MG_WATCH, S_MG_YOURTURN, S_MG_NICE, S_MG_OOPS,   // pattern: nine letters at most
+  S_MG_YUCK,        // caught a rotten berry
+  S_MG_WHOSTHAT, S_MG_ITS_FMT,
+  S_MG_PERFECT, S_MG_GOOD, S_MG_MISS, S_MG_COMBO_FMT,
+  S_MG_FOUND, S_MG_JUMP,
+  S_MG_HOLD, S_MG_THENSTART, S_MG_DRAG, S_MG_START,  // maze
+  S_MG_TILTRIGHT, S_MG_ONCE, S_MG_RESET,
+  S_MG_BACK,        // a button: eight letters at most
+  S_SAVE,           // menu row: save now; 23 letters at most, all three
+  S_SAVED,          // ...what the row says when it worked
+  S_SAVE_FAIL,      // ...and when it did not
+  S_RUN_Q,          // leaving a fight: the question, 26 letters at most
+  S_RUN_STAY,       // ...and the way back to it: 16 at most, drawn large
+  S_MG_N6, S_MG_N7, S_MG_N8, S_MG_N9, S_MG_N10, S_MG_N11, S_MG_N12,   // nine letters at most
+  S_MG_STEER,       // surfing without a tilt sensor
+  S_MG_HOOK, S_MG_REEL, S_MG_SOON, S_MG_AWAY,        // fishing
+  S_MG_RUB, S_MG_FLICK, S_MG_HATS,
+  S_MG_SPIN, S_MG_STOP,                              // slots
+  // the visiting friend
+  S_FR_INVITE,   // a button: 9 letters at most, and it is drawn large
+  S_FR_HOME,   // the same button the other way: 14 at most
+  S_FR_VISITING,   // tag on the party grid
+  S_FR_WITH,   // status line under the name
+  S_FR_PLAY,   // the three rows of the friend panel: 22 at most
+  S_FR_SPAR,
+  S_FR_SPARFUN,
+  S_FR_R0,   // friendship, from rivals to best friends
+  S_FR_R1,
+  S_FR_R2,
+  S_FR_R3,
+  S_FR_R4,
+  S_FR_BONUS,   // what a stronger friend adds
+  S_FR_CAME,
+  S_FR_BYE,
+  S_FR_WANTS,   // before a low friendship battle
+  S_FR_GIVEUP,   // how their battles end
+  S_FR_BOND_FMT,
+  S_FR_SPENT,
+  S_FR_ASLEEP,   // why INVITE is off
   STR_COUNT
 };
 

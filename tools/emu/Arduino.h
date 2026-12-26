@@ -23,6 +23,7 @@ inline void *ps_malloc(size_t n) { return malloc(n); }
 
 uint32_t millis();          // clock.cpp
 void emuSetTimeScale(uint32_t s);
+void emuSkip(uint32_t ms);  // clock.cpp: jump ahead (tests and screenshots)
 uint32_t emuTimeScale();
 inline void delay(uint32_t ms) {
   // the emulator must keep pumping SDL events, so delay is a no-op; nothing in
@@ -30,16 +31,27 @@ inline void delay(uint32_t ms) {
   (void)ms;
 }
 inline void pinMode(int, int) {}
+#define LOW 0
+#define HIGH 1
+#define EMU_BOOT_PIN 0                 // BOOT_BTN in pin_config.h
+inline volatile bool g_bootDown = false;   // the V key, or a test
+inline int digitalRead(int pin) { return (pin == EMU_BOOT_PIN && g_bootDown) ? LOW : HIGH; }
 inline int digitalPinToInterrupt(int p) { return p; }
 
 // There is no interrupt controller here, so the handler is kept in a slot and
 // the SDL layer raises the pin by hand (emuFireInterrupt) on mouse activity.
 // Without this the sketch's INT gate in handleTouch() never opens and touch is
-// dead. One slot is enough: the touch INT is the only interrupt the firmware
-// attaches. Warn rather than overwrite silently, so a second one is not another
+// dead. The BOOT button has a slot of its own; every other pin shares the touch
+// one, which is enough while touch is the only other interrupt attached. Warn rather than overwrite silently, so a second one is not another
 // afternoon of wondering why the panel ignores you.
 inline void (*g_isr)() = nullptr;
+inline void (*g_bootIsr)() = nullptr;
+inline void emuBoot(bool down) {       // press or release the second button
+  if (down && !g_bootDown && g_bootIsr) g_bootIsr();
+  g_bootDown = down;
+}
 inline void attachInterrupt(int pin, void (*fn)(), int) {
+  if (pin == EMU_BOOT_PIN) { g_bootIsr = fn; return; }
   if (g_isr && g_isr != fn)
     fprintf(stderr, "emu: attachInterrupt(pin %d) displaced the previous handler\n", pin);
   g_isr = fn;

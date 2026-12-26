@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -12,43 +13,82 @@ inline NvsStore &nvs() { static NvsStore s; return s; }
 void nvsLoad(const char *path);
 void nvsSave(const char *path);
 
+// HANDLES ARE MODELLED, because the save was once lost through one. On a board
+// Preferences is a bare handle number plus a "started" flag, with a compiler-made
+// copy constructor and a destructor that calls end(). Copy one, let the copy go
+// out of scope, and the ORIGINAL's handle is closed: from then on every put is
+// refused with an error nobody reads. The stub used to accept writes through
+// anything, so nothing here could see that. See squadcopy_test.
+// Never freed: the sketch's global Pet and Party close their handles on exit.
+inline std::set<uint32_t> &nvsOpen() { static auto *s = new std::set<uint32_t>; return *s; }
+
+inline bool g_nvsFull = false;     // a test sets it: flash that refuses every write
+
 class Preferences {
+  uint32_t _handle = 0;
+  bool _started = false;
+  bool _readOnly = false;
+  bool live() const { return _started && nvsOpen().count(_handle); }
+  bool canPut() const { return live() && !_readOnly && !g_nvsFull; }
 public:
   NvsStore &kv = nvs();
-  bool begin(const char *, bool = false) { return true; }
-  void end() {}
-  void clear() { kv.clear(); }
-  bool isKey(const char *k) { return kv.count(k) != 0; }
+  Preferences() {}
+  Preferences(const Preferences &) = default;      // as on the board: shares the handle
+  Preferences &operator=(const Preferences &o) {   // (kv is a reference: spelled out)
+    _handle = o._handle; _started = o._started; _readOnly = o._readOnly; return *this;
+  }
+  ~Preferences() { end(); }
+  bool begin(const char *, bool ro = false) {
+    if (_started) return false;
+    static uint32_t next = 0;
+    _handle = ++next;
+    nvsOpen().insert(_handle);
+    _readOnly = ro;
+    return _started = true;
+  }
+  void end() {
+    if (!_started) return;
+    nvsOpen().erase(_handle);
+    _started = false;
+  }
+  bool clear() { if (!canPut()) return false; kv.clear(); return true; }
+  bool isKey(const char *k) { return live() && kv.count(k) != 0; }
 
-  template <typename T> void putT(const char *k, T v) {
+  template <typename T> size_t putT(const char *k, T v) {
+    if (!canPut()) return 0;
     std::vector<uint8_t> b(sizeof(T));
     memcpy(b.data(), &v, sizeof(T));
     kv[k] = b;
+    return sizeof(T);
   }
   template <typename T> T getT(const char *k, T d) {
+    if (!live()) return d;
     auto it = kv.find(k);
     if (it == kv.end() || it->second.size() != sizeof(T)) return d;
     T v; memcpy(&v, it->second.data(), sizeof(T)); return v;
   }
-  void putUChar(const char *k, uint8_t v) { putT(k, v); }
+  size_t putUChar(const char *k, uint8_t v) { return putT(k, v); }
   uint8_t getUChar(const char *k, uint8_t d = 0) { return getT(k, d); }
-  void putChar(const char *k, int8_t v) { putT(k, v); }
+  size_t putChar(const char *k, int8_t v) { return putT(k, v); }
   int8_t getChar(const char *k, int8_t d = 0) { return getT(k, d); }
-  void putBool(const char *k, bool v) { putT(k, v); }
+  size_t putBool(const char *k, bool v) { return putT(k, v); }
   bool getBool(const char *k, bool d = false) { return getT(k, d); }
-  void putUInt(const char *k, uint32_t v) { putT(k, v); }
+  size_t putUInt(const char *k, uint32_t v) { return putT(k, v); }
   uint32_t getUInt(const char *k, uint32_t d = 0) { return getT(k, d); }
-  void putShort(const char *k, int16_t v) { putT(k, v); }
+  size_t putShort(const char *k, int16_t v) { return putT(k, v); }
   int16_t getShort(const char *k, int16_t d = 0) { return getT(k, d); }
-  void putUShort(const char *k, uint16_t v) { putT(k, v); }
+  size_t putUShort(const char *k, uint16_t v) { return putT(k, v); }
   uint16_t getUShort(const char *k, uint16_t d = 0) { return getT(k, d); }
-  void putBytes(const char *k, const void *p, size_t n) {
+  size_t putBytes(const char *k, const void *p, size_t n) {
+    if (!canPut()) return 0;
     const uint8_t *b = (const uint8_t *)p;
     kv[k] = std::vector<uint8_t>(b, b + n);
+    return n;
   }
   // Size of a stored blob, 0 if absent. The firmware uses it to tell an
   // old, shorter record layout from the current one (see Party::begin).
   size_t getBytesLength(const char *k) {
+    if (!live()) return 0;
     auto it = kv.find(k);
     return it == kv.end() ? 0 : it->second.size();
   }
@@ -64,18 +104,21 @@ public:
   // the badge arrays and eggByRegion at their zero initialiser on a real board,
   // while every test on this stub happily read a sane prefix and passed.
   size_t getBytes(const char *k, void *p, size_t n) {
+    if (!live()) return 0;
     auto it = kv.find(k);
     if (it == kv.end()) return 0;
     if (it->second.size() > n) return 0;      // hardware copies nothing here
     memcpy(p, it->second.data(), it->second.size());
     return it->second.size();
   }
-  void putString(const char *k, const char *v) {
+  size_t putString(const char *k, const char *v) {
+    if (!canPut()) return 0;
     kv[k] = std::vector<uint8_t>(v, v + strlen(v) + 1);
+    return strlen(v);
   }
   size_t getString(const char *k, char *out, size_t n) {
     auto it = kv.find(k);
-    if (it == kv.end()) { if (n) out[0] = 0; return 0; }
+    if (!live() || it == kv.end()) { if (n) out[0] = 0; return 0; }
     size_t c = it->second.size() < n ? it->second.size() : n - 1;
     memcpy(out, it->second.data(), c);
     out[c ? c - 1 : 0] = 0;

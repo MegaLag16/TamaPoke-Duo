@@ -1,4 +1,12 @@
-# TamaPoke
+# TamaPoke Duo
+
+**About the version numbers below.** Development ran as v3.12 to v3.23 on top of
+DylanPDao's v3.11. The public release starts over at **1.0**, which is v3.23 plus the
+new name, so "v3.23" in these notes means "before 1.0". The save namespace is still
+`tamapoke` and `LINK_PROTO` did not change: renaming either would lose saves or stop
+boards from pairing. The sketch file must be named like its folder, `TamaPoke-Duo`.
+The flashing page lives in `docs/` (GitHub Pages cannot serve `web/`).
+
 
 Gen-1-Pokémon tamagotchi firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75**.
 Arduino/C++ firmware + a Python asset pipeline + a browser-based flasher.
@@ -8,19 +16,25 @@ Personal, non-commercial fan project. Code MIT; sprites CC BY-NC (PMD SpriteColl
 
 | Path | What |
 |---|---|
-| `TamaPoke.ino` | Main sketch (~2.3k LOC): UI, screens, touch, serial console, `FW_VERSION` |
+| `TamaPoke-Duo.ino` | Main sketch (~2.3k LOC): UI, screens, touch, serial console, `FW_VERSION` |
 | `pet.cpp/.h` | Game state machine: stats, tick, evolution, eggs, save/load, balance constants |
 | `species.h` / `dex.h` | The 151: names, typings, evolution chains, base stats, rarity tiers, favourite berry |
 | `types.h` | Type-effectiveness helpers over the generated 18x18 chart in `dex.h` |
+| `minigames.cpp/.h` | The first six mini games: rules, drawing, touches |
+| `tilt.h`, `imu.cpp` | Motion sensor, and working out which way it faces |
 | `party.cpp/.h` | The 6 retired pets banked by farewell/release (not runaway) |
 | `i18n.cpp/.h` | 6-language string table (ES/EN/FR/DE/IT/PT) |
 | `audio.cpp/.h` | ES8311 codec over I2S |
+| `audioseq.cpp/.h` | Which note or effect sounds when; no Arduino dependency |
 | `rtcbat.cpp/.h` | PCF85063 RTC + AXP2101 battery/PMU/PWR button |
 | `sdmon.cpp/.h` | SD sprite streaming + USB `PUT` file transfer |
 | `pin_config.h` | Board pinout — from the official Waveshare repo, don't invent values |
 | `tools/*.py` | Sprite pipeline (PMD fetch/pack, thumbs, bundle, USB send) |
 | `tools/emu/` | Desktop emulator: runs the real firmware in an SDL window |
-| `web/` | ESP Web Tools installer page + prebuilt `tamapoke.bin` + `sprites-<region>.pak` (committed: release assets have no CORS) |
+| `docs/` | ESP Web Tools installer page and prebuilt firmware, served by GitHub Pages, plus the README pictures |
+| `friends.cpp/.h`, `visit.cpp/.h` | The visiting friend: rules and save, then what is drawn |
+| `minigames2.cpp` | The other seven mini games |
+| `display.cpp/.h` | Sending a frame to the panel |
 
 ## Build & flash
 
@@ -51,7 +65,7 @@ entry in one language shifts every string after it in that language.
 numbers)" documents exact drain rates, spawn odds and thresholds straight from the
 code. It is the project's spec, not decoration — changing a constant in `pet.h`/
 `pet.cpp` without updating that table makes the docs lie. Bump `FW_VERSION` in
-`TamaPoke.ino:27` and the firmware badge at the top of the README in the same commit.
+`TamaPoke-Duo.ino` and the firmware badge at the top of the README in the same commit.
 
 **Comments and commit messages are in English** — as of v1.5. Most of the existing
 source is commented in unaccented Spanish (the original author's convention) and is
@@ -227,7 +241,7 @@ that have each cost a real bug:
 **The game logic and the UI can both be tested without a board.** `pet.cpp`,
 `party.cpp` and `i18n.cpp` are plain C++ with no hardware dependency beyond
 `Arduino.h`/`Preferences.h`, so `tools/emu/` stubs those and compiles the *real*
-sources — including `TamaPoke.ino` — into a clickable SDL app:
+sources — including `TamaPoke-Duo.ino` — into a clickable SDL app:
 
 ```bash
 brew install sdl2 && bash tools/emu/build.sh
@@ -281,7 +295,7 @@ To exercise long-horizon logic in minutes, temporarily lower `PET_TICK_MS`,
   the binary. Missing SD = the `S_NO_SPRITES` path, which must stay graceful.
 - The pet keeps ageing while powered off via the RTC, catching up to 2 weeks max.
   Any change to tick/aging must survive a large `deltaMinutes` jump without overflow.
-- `TamaPoke.ino` is one large sketch by design. Prefer small, surgical diffs over
+- `TamaPoke-Duo.ino` is one large sketch by design. Prefer small, surgical diffs over
   refactoring it into modules unless that's the explicit task.
 
 ## Git
@@ -295,10 +309,11 @@ Elite 4 on two difficulties. The old line here ("resolution by ATK/DEF/SPD,
 battle style not yet chosen") described a design that was superseded and is kept
 only in the § "Battle system" note explaining why.
 
-What is left is the 24-48 h soak test on `HEALTH`, and **wild encounters**, which
-were never built: there is no way to meet a creature outside a gym. That is the
-one substantial piece of unimplemented game left, and it now has nowhere obvious
-to live -- every gesture from the main screen is taken (see below).
+**Wild encounters** landed in v3.12 as a menu row, battle only: no catching is a
+decision, not a gap. `pickWildSpecies()` in `pet.cpp` is the pool, and
+`wild_test` covers it.
+
+What is left is the 24-48 h soak test on `HEALTH`.
 
 ## TODO
 
@@ -490,7 +505,7 @@ invalidate the ones after it, so a failure early is worth stopping on.
 4. **AUDIO, which nobody has ever heard.** `BEEP`, then a gym battle for the
    music loop and the six cues. The volume curve (`500 * vol`) is a guess at
    what sounds linear; expect to tune it.
-5. **LAN, on TWO boards.** `linknow.cpp` has never executed. Pair from the gym
+5. **LAN, on TWO boards.** Ran once, dropped; see "C. Multiplayer". Pair from the gym
    chooser's LAN BATTLE button. `linkNowEnd()` prints rx / tx / tx failures /
    packets dropped as another pair's / ring overflows -- read those before
    assuming anything works. Treat the first session as debugging.
@@ -624,7 +639,27 @@ together and should be designed as one thing, not bolted on separately:
   region -> leader. That replaces today's flat list and is what makes multiple
   regions navigable at all.
 
-**C. Multiplayer -- WRITTEN END TO END, RADIO NEVER RUN.**
+**C. Multiplayer -- PAIRED ON TWO BOARDS ONCE, THEN DROPPED (fixed in v3.12, not yet re-tested).**
+
+*The first real session (2026-12): two boards paired, the battle opened, and it
+disconnected.* The best explanation found, reproduced in `lossy_test` but not
+confirmed on hardware: nothing was sent between READY and the first move, so
+12 s of two people reading their menus was read as the peer having left. **Every
+test had resent something at all times, so none of them could see it.** v3.12:
+
+- `LM_PING` every second in READY/WAITING; the deadline now measures the radio.
+- A squad arriving late no longer sets READY again and cancels a pending move.
+- END is repeated (`LINK_END_REPEATS`); it was the one frame nothing resent.
+- Pairing again tears the radio down first. The ring kept the last session's
+  goodbye and delivered it to the new one.
+- A bare hello (flag bit 1 clear) mid-fight means the peer restarted: LOST.
+- Only a valid hello can claim the MAC lock, not any ESP-NOW frame.
+- `myName` is separate from `peerName`, which used to be echoed back.
+- After a faint the host ships an `LR_SYNC` result, so the guest never picks a
+  move for a creature that is already down.
+- The LAN screen shows rx/tx/fail/signal, which is what to ask for first.
+
+`LINK_PROTO` is 3, so **both boards need the same firmware**.
 
 `link.h`/`link.cpp` hold the whole state machine: hello with a version check,
 squad exchange, a guest move, a host result, an end. The transport is a function
@@ -700,7 +735,7 @@ Design points worth not undoing:
   move slot 0 indistinguishable from silence.
 
 Still to do:
-- **Run it on two boards.** `linknow.cpp` has never executed. Channel choice,
+- **Run it on two boards again**, on v3.12 or later. Channel choice,
   delivery, the WiFi/PSRAM interaction and the current draw are all unverified.
   Treat first bring-up as debugging, not as confirmation. `linkNowStats()` was
   added for exactly that first session: rx, tx, tx failures, packets dropped as
@@ -725,10 +760,9 @@ forever. A real radio is asynchronous and might have hidden this until two
 devices with a fast link met. State is now set before sending, and that ordering
 matters anywhere `put()` can re-enter.
 
-**D. Licensing, before this repo goes public.** `CREDITS.md` records that the
-twelve battle backgrounds in `tools/backs/` have **no established provenance**.
-Everything else is accounted for (PMD sprites CC BY-NC, badges CC BY 3.0). Either
-confirm their licence or replace them.
+**D. Licensing.** The battle backgrounds of unknown origin were replaced with
+original art in v3.20. The player avatars are still Nintendo's; the owner chose
+to keep them (see `CREDITS.md`).
 
 
 0. ~~Fight UI polish~~ **done**. HP plates carry the `HP` label and your own
@@ -923,14 +957,14 @@ What changed for 386 species:
 - `"POKEDEX %u/151"` is hardcoded in all six languages.
 - Sprites on the SD go 40 MB -> ~135 MB. Fine on a card.
 - ~~The blocker is the web installer~~ **solved, and not by making the load
-  optional.** The bundle is ONE FILE PER REGION (`web/sprites-<region>.pak`,
+  optional.** The bundle is ONE FILE PER REGION (`docs/sprites-<region>.pak`,
   40/27/38/33 MB), so nobody flashes 140 MB in a browser -- most people take
   Kanto and stop. It is also forced rather than chosen: GitHub's hard per-file
   limit is 100 MB and a single bundle would be uncommittable.
 - **The `.pak` files ARE committed, and must be.** They have to be served
   same-origin from Pages, because **GitHub release assets send no CORS headers
   at all** -- a browser `fetch()` of one is blocked. Verified with an `Origin`
-  header: `200`, and no `access-control-allow-origin`. `web/README.md` claimed
+  header: `200`, and no `access-control-allow-origin`. `docs/README.md` claimed
   the exact opposite for a long time and acting on it untracks them and breaks
   every download button. The code comment in `.gitignore` was the true one.
 - `dex_moves.py` is 77 moves hand-picked so every *Kanto* typing has a STAB
@@ -1054,6 +1088,28 @@ scratch Pet is covered without anyone having to remember -- and they will not,
 because the same mistake appeared in a throwaway helper written the same day.
 `foesave_test` pins it and fails loudly with the guard removed.
 
+#### ...and a COPY of the pet must not close its save (v3.17)
+
+The opposite fault, in every build up to v3.16. `buildSquad()` does
+`Pet tmp = pet;`, and a copied `Preferences` shares the NVS handle while its
+destructor closes it. So the first battle after power-on, of any kind, closed the
+real pet's save: every later write failed with INVALID_HANDLE, silently, until
+the next restart. The restart loaded the creature from before that battle, and
+`syncClock()` then aged it to the present -- the right level, the old form.
+Reported from both boards as "each update turns my CHARMELEON lv19 back into a
+CHARMANDER lv19"; the update was only the restart that showed it.
+
+`PetStore` in `pet.h` now keeps the handle out of copies, and `save()` reopens
+the save if a write is refused. The emulator's `Preferences` models handles
+(copying, closing, writing without `begin()`), so `squadcopy_test` fails without
+the fix. A stub that accepts everything is why no test saw it.
+
+**SAVE on the menu (v3.18).** The owner asked for it after that. `saveByHand()`
+saves, then `Pet::saveChecked()` / `Party::saveChecked()` read it back through a
+fresh handle, and only then does the row say SAVED. A new field worth protecting
+should be added to that comparison. `SAVE` over serial does the same.
+
+
 ### Player-wide vs per-creature state
 
 Badges (easy and hard), the avatar, the daily streak, the Pokedex bitmaps and
@@ -1076,6 +1132,8 @@ They compile the REAL sources against the emulator stubs, so they assert against
 `Pet`/`Party`/`Combatant` themselves rather than restating their rules. Two exist
 because nothing else can catch what they catch:
 
+- `tap_test` -- lost taps, the press highlight, taps aimed at a screen that has
+  already gone, and that a deferred save waits for the finger to leave.
 - `flush_test` -- a screen with no `gfx->flush()` leaves the panel frozen, and
   screenshots are structurally blind to it: `--shot` reads `gfx->buffer()`
   directly and never consults `frameReady`. The training submenu shipped frozen
@@ -1317,8 +1375,222 @@ spent on a screen without one.
 
 **Swipe left is spoken for.** The old suggestion of wild encounters there is
 superseded twice over: the gym ladder took it, and the multi-region plan (B2)
-turns it into a region/LAN chooser. Wild encounters, if they happen, need
-another home -- a menu row is the obvious one.
+turns it into a region/LAN chooser. Wild encounters live on a menu row instead.
 
 Every paged screen reached this way must be added to `swipe_test`; the same
 paging bug shipped four times before that test existed.
+
+## Tap response (v3.14)
+
+- **Touch is read by a task** (`touchTask`, core 0), not by `loop()`. It only
+  queues DOWN/MOVE/UP with timestamps (`TouchQueue` in `uitouch.h`); every
+  decision stays in `handleTouch()`. The emulator has no task and samples inline.
+- **All I2C goes through `I2cGuard`** (`i2clock.h`). Touch, RTC and PMU share one
+  `Wire`, whose own lock is dropped before the reply has been read out. New code
+  that touches the bus after `setup()` must take the guard.
+- **A tap sets `gRedraw`**, which draws at once. Ignored in minigames, which move
+  things once per frame.
+- **Buttons are whatever `fillRoundRect`/`drawRoundRect` drew** this frame;
+  `UiCanvas` remembers them for the highlight. Wrap round rects that are not
+  buttons in `NoPress`, and call `gfx->clearButtons()` when drawing a modal.
+- **A tap that landed before the new screen was drawn is dropped** (`gDropBefore`).
+- **Everyday actions call `saveSoon()`**; `saveMoment()` writes after 2.5 s without
+  a finger, or at once with the screen off. Hatching, evolving, badges and endings
+  still save immediately. `DEFER_SAVES 0` in `pet.h` restores instant saves.
+- **None of this has been timed on a board.** `TAP_REDRAW 0` and
+  `PRESS_HIGHLIGHT 0` in `uitouch.h` switch those parts off.
+
+## Battle audio (v3.15)
+
+Reported from the boards: choppy in battle, and a slow victory tune that went on.
+
+- **`gen_music.py` ignored each song's `tempo`** and used a flat 18 ms per unit,
+  2.5 times too slow. Envelopes ran at the right speed, so notes died away long
+  before the next. It now uses the engine's formula, loops to `.mainloop`, reads
+  negative envelopes as fade-ins, and refuses channels of unequal length.
+- **The bass (Ch3) was missing**, and without it the battle themes fall silent for
+  up to 1.2 s. The synth has a wave voice now; a soft knee keeps four voices from
+  clipping. Percussion (Ch4) is still not reproduced.
+- **Effects blocked the music.** `AudioSeq` runs both on one sample clock; an
+  effect borrows a voice and the tune counts on underneath.
+- **The victory tune is a 5.6 s one-shot** and stops when the result is dismissed.
+  `SFX_VICTORY` is no longer played: it was a second fanfare in front of the first.
+- The amplifier goes off only after 200 ms of silence; at once cut off the last
+  90 ms, still in the DMA buffers. The task has priority 3, above touch.
+- `HEALTH` prints `audiogaps`: how often the speaker ran out of samples. If the
+  sound is still choppy on a board and this climbs, something starves the task.
+- `--wav out.wav --demo fight` renders a fight with effects and the victory tune.
+
+## Mini games (v3.16)
+
+Six games behind the MINI GAMES button under the training panel, built from
+mockups the owner approved. All in `minigames.cpp`; the sketch only opens the
+picker, forwards touches and asks for frames.
+
+- **They measure time, not frames** (steps of 16 ms at most), so they may redraw as
+  fast as the board can: `MG_FRAME_MS` 45 instead of 85. The old limit guarded
+  against drawing over a frame still being sent; `flush()` in Arduino_GFX 1.7.0
+  waits for that. Raise it if a board shows black flashes. Each round prints its
+  real frame time on the serial port.
+- **They draw into the framebuffer directly, in rows.** Backgrounds that need work
+  per pixel (maze, sunburst) are made once into a PSRAM buffer that lives as long
+  as the round. The maze's walls ARE the colour `NAVY` in that buffer.
+- **While `mgPlaying()`, touches bypass the gesture code** and act on DOWN. A
+  vertical swipe leaves and keeps what was earned.
+- **Rewards** are `Pet::miniWorth()`: at most +9 to a stat a round, half of a
+  trainer's 18; pattern and who's-that give joy only. The owner chose this. A score
+  of 0 pays nothing. Records are `miniHi[6]`, key `mghi`, in the backup.
+- **Tilt** (`tilt.h`, `imu.cpp`): how the QMI8658 is mounted is not documented, so
+  the player tilts right once and the rest follows from the sensor being
+  right-handed. Kept in its own NVS namespace, `tamatilt`, NOT in the backup: it
+  belongs to the board. "Level" is taken afresh at every START. With no sensor the
+  maze is played by dragging. **The sensor has not been read on a real board yet.**
+- **The rhythm tune** (`RHYTHM` in `audioseq.cpp`) is original and written to `BEAT`
+  560 ms. `RHY_LATE` is how far the speaker lags; tune it if the circles close early
+  or late against the music.
+- `minigame_test` plays all six with robots, checks 60 mazes for a way through, and
+  tilts an imaginary board every way round. `--shot mini`, `mini0`..`mini5` draw them.
+- `drawCelebration()` could crash if a new egg cleared a medal whose banner was
+  still up; found while testing these.
+
+## Smooth motion (v3.19)
+
+- **Sending a frame is `display.cpp`, not the library's `flush()`.** A second SPI
+  device on the library's bus sends pixels only: one 4 KB buffer goes out while the
+  next is filled, and the corners the round glass hides are skipped (82% of the
+  pixels are sent). The bus is therefore created as shared. `FAST_FLUSH 0` in
+  `display.h`, or a failed `panelBegin()`, goes back to the library.
+- **Frame rate** is `framePeriod()`: 33 ms where something moves (main screen,
+  battle, older games, gallery detail, mini games), 100 ms for menus, text, a dimmed
+  or sleeping screen. It is a target; the board may be slower.
+- **Movement goes by `frameMs`, never per frame.** Anything new that moves must too,
+  or it runs faster on a faster board. `frame_test` holds this at 33, 50 and 85 ms.
+- **Slides**: a swipe that changes page calls `slideFrom()`. Not on the menu, in
+  training, battles or games. The old frame is kept in PSRAM; no buffer, no slide.
+- **Readout**: tap the version line in Settings for "N fps draw X send Y" (ms).
+- Do not touch `saveMoment()`/`saveSoon()`: a flash write stops both cores.
+- `display_test` checks the pixels and windows sent, on an imaginary panel. The
+  estimates behind this (library send about 22 ms, this one 10 to 12) are from
+  arithmetic. **It has not run on a real board yet.**
+
+## Battle backgrounds (v3.20)
+
+- Original art, approved by the owner from a mockup. To change a scene edit
+  `tools/draw_backs.py`, then run it and `tools/gen_backs.py`. Never edit `backs.h`.
+- The lit patches are where the creatures stand: `spots()` in that script matches the
+  sprite positions in `btlSide()`. Move one and the other must follow.
+- Volcano has its own scene now; it used to borrow the cave.
+- **The owner wants the trainer avatars left as they are**, as a nod to the originals.
+
+## Main screen scenes
+
+- Original art, approved by the owner from a mockup. To change one edit
+  `tools/draw_home.py`, then run it and `tools/gen_home.py`. Never edit `home.h`.
+- Dawn, day and dusk share one drawing with three palettes; keep their shapes identical
+  or the flash cost doubles. Night is its own drawing.
+- The sky behind the name (rows 22 to 55 of the picture) stays empty so it can be read.
+- `drawScene()` draws the picture, then clouds, glints and snow, which go by the clock.
+
+## Training game scenes
+
+- Bag = mountain dojo, targets = shooting range, ball = stadium, each by day and night
+  (8 PM to 6 AM). Picked by the owner from a mockup of nine. To change one edit
+  `tools/draw_training.py`, then run it and `tools/gen_training.py`. Never edit `training.h`.
+- `drawGameScene()` draws the whole panel. Where text goes (the score, the bag's counter)
+  the scene must stay pale by day and dark by night, or the ink has to change with it.
+- Results sit on `drawResultCard()`, dark at any hour: red and amber vanished by day.
+- 109 KB of flash a game. The six unused scenes are still in the script.
+
+## Speed, tapping games, RUN (v3.21)
+
+- **Measured on the owner's board with v3.20:** 22 fps, draw 23 ms, send 21 ms on
+  the main screen and in battle. Settings showed 10 fps, which is its cap.
+- **`panelCopy()` asks for O3 itself.** The sketch is built with `-Os`, and the old
+  `#pragma GCC optimize` stood after the `#include` of `display.h`, so the loop that
+  touches every pixel of every frame was never optimised.
+- **`gfx->page()`** replaces `fillScreen()` + `fillCircle()` on every page: same
+  picture, half the writes. **`drawPicture2x()`** draws the home and battle scenes a
+  row at a time through fast memory instead of a `fillRect` per run.
+- **Fingers**: `touchSample()` follows two. Gestures use the first (`DOWN`, `MOVE`,
+  `UP`); a second one is only a `LAND`, which the tapping games count. While
+  `tapGameOpen()`, a jump of over `TOUCH_JUMP` in one read is a different finger;
+  elsewhere it is a fast swipe.
+- **Ball and target act when the finger LANDS** (`gameLand()`). On the lift, a fast
+  target had often expired: about 1 in 4 good taps lost. Header tap and swipe still
+  act on the lift.
+- **The bag** reads every `BAG_POLL_MS` 10, so gaps of about 30 ms between taps count
+  instead of 40. If a board ever counts one press twice, put it back to 20.
+- **RUN asks** (`btlMenu` 3). KEEP FIGHTING covers the spot RUN was tapped at.
+- `tapgames_test` covers all of this. **Not run on a real board yet.**
+
+## Seven more mini games, gentler volume (v3.22)
+
+- Fishing, pairs, surfing, rock smash, ball toss, slots, whack-a-Diglett: all in
+  `minigames2.cpp`, driven through the `MG_MORE` table (start, step, draw, touch).
+  Drawing helpers shared with `minigames.cpp` are in `mgkit.h`, namespace `mk`.
+- **To add a game**: at the END of `MiniGame` (the records in `miniHi` are by number),
+  `MINI_GAMES` in `pet.h`, a row in `MG_MORE`, `MG_MORE_ICON`, `KIND`, a name after
+  `S_MG_N12`, a case in `miniWorth()`, a robot in `minigame_test`, and a place in
+  `mgTile()`. The second page is full at seven.
+- **Rewards** (the owner left these to us): fishing DEF, surfing SPD, rocks STR, toss
+  STR, Digletts SPD, at most +9 as before; pairs and slots joy only.
+- **Slots use play coins only**: ten a round, winnings are the score, none are kept.
+- **Tilt** is shared by the maze and surfing (`mgSteer`, `tilts()`). With no sensor
+  surfing follows the finger.
+- **Leaving**: a vertical swipe, except that rubbing a rock only leaves from the very
+  edge, and in the ball toss only a slide DOWN does.
+- **The flick** is measured over the last 110 ms of the finger by the touch task's own
+  times. Direction counts; strength hardly does, since the panel reads every 20 ms.
+- **Volume**: `LEVEL[]` in `gbsynth.cpp`. 10 is what 5 was, each step is 2.5 dB, so 1 is
+  about 0.4 of the old 1. The saved level is untouched, so a board sounds quieter
+  after updating. The owner chose this.
+- `mini6`..`mini12`, `minip` in `--shot`; `MG_SNAP=dir` makes `minigame_test` save
+  pictures while the robots play. **Not run on a real board yet**: the flick, the
+  rubbing and the tilt most of all.
+
+## Tilt that stopped (v3.23)
+
+- **Reported by the owner**: tilt set-up saw nothing move and the ball would not roll,
+  until a full power off. Reads were being answered (or the game would have gone over
+  to the finger) with a sample that never changed.
+- **Likely cause**: `imuEnd()` powered the QMI8658 down after every tilt game and
+  `imuBegin()` asked for a reset before turning its oscillator back on. Worked out from
+  the data sheet and the code, not seen on a bench.
+- **Now** (`imu.cpp`): the chip is never powered down, the oscillator comes first, and
+  "running" means the DATA CHANGES, not that the chip answers. A sensor that stops for
+  300 ms is restarted; after three failures the finger takes over. Serial prints
+  `QMI8658 stopped: restart worked` when it happens.
+- `imu_test` runs the driver against an imaginary chip that can freeze.
+
+## The visiting friend (v3.23)
+
+One Pokemon from the party or the box can come out on the main screen. `friends.h/.cpp`
+is the rules and the save (portable, in the core test list), `visit.h/.cpp` is what you
+see, `visit_test` covers both.
+
+Boss's rules, not up for quiet retuning: a visit costs NO energy, the friend has no needs
+and cannot be lost, joy from it is limited, and ALL their battles run by themselves.
+The numbers are the `FR_*` constants at the top of `friends.h`.
+
+- **One new key, `frnd`.** `PartyMon` was not touched. Friendship goes by slot (0-5 party,
+  6-23 box), so every mutator in `party.cpp` must tell `friends` (`cleared` / `swapped`).
+  Each slot also stores the dex number it belongs to, and `begin()` starts a slot afresh
+  if that does not match.
+- **Minutes.** `Pet::update()` counts `liveMinutes`; `visitLoop()` calls `friends.minute()`
+  once for each, AFTER the pet's own tick, and gives joy back there. `Pet::tick()` knows
+  nothing of friends. Time spent switched off is not a visit.
+- **Training bonus.** `pet.buddyBonus` is kept up to date by `visitLoop()` and added in the
+  three trainers and `playMini()`, only to a gain above zero and before the IV ceiling.
+- **The scene clock** (`v.t`) only moves while the main screen is drawn, by `frameMs`. A
+  battle therefore waits behind a menu, and nothing may be timed with `millis()` there.
+- **Fights.** `FriendDuel` uses the real battle rules with both at the pet's level, ten
+  rounds at most, about 20 s. `settle()` pays, once, at the end; falling asleep in the
+  middle calls it off unpaid. Self-started ones wait for `mainQuiet()`.
+- **Taps.** With two on screen `inPetZone()` means the pet only, so holding the friend never
+  opens the release dialog. `visitFighting()` swallows taps and swipes on the main screen.
+- **The sheets.** The party sheet's left button is BRING BACK only while an egg waits, and
+  INVITE / SEND HOME otherwise. A box sheet has both TO PARTY and INVITE.
+- Not measured on a board: frame rate with two out. Both are drawn at zoom 3, so there are
+  about as many filled pixels as one at zoom 5, but twice the rectangles.
+- App space is at 85%, so about 450 KB is left.
+

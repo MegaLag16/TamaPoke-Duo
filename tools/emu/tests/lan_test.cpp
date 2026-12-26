@@ -1,7 +1,7 @@
 // The LAN battle as the sketch actually wires it: what squad you fight with,
 // what the guest is allowed to do, and whether a result off the wire lands on
 // the right creature. The protocol itself is link_test's job; this is the half
-// that lives in TamaPoke.ino and that link_test cannot reach.
+// that lives in TamaPoke-Duo.ino and that link_test cannot reach.
 //
 // The radio is still untested -- it needs two boards. Everything on either side
 // of it is checked here.
@@ -154,6 +154,31 @@ int main(){
   memcpy(lan.result,&r,sizeof(r)); lan.resultNew=true;
   render();
   ck(btlFoeAt==1 && btlFoe.dex==65, "the rival's next creature comes off the wire");
+
+  // --- after a faint the guest waits, then is told who came out
+  {
+    btlMsgCount = 0; btlMenu = 0; btlYou.hp = 0; int s0 = sent;
+    battleTap(233, 290); battleTap(100, 290);
+    ck(sent==s0 && btlMenu==0, "a guest whose creature is down cannot pick its moves");
+    btlMsgCount = 1;                      // still reading "X fainted!"
+    LinkResult y{}; y.flags = LR_SYNC; y.hostIdx = 1; y.hostHp = 60; y.guestIdx = 1; y.guestHp = 77;
+    memcpy(lan.result,&y,sizeof(y)); lan.resultN=sizeof(y); lan.resultNew=true;
+    render();
+    ck(btlSquadAt==1 && btlYou.hp==77 && btlYou.dex==btlSquad[1].dex, "then the next one steps up");
+    ck(btlMsgCount==2, "without wiping what the player was reading");
+    btlMsgCount = 0;
+  }
+  // --- and it is the host that says so, as soon as it swaps
+  {
+    extern int8_t btlSwapWho;
+    bool g = btlLinkHost; uint8_t fa = btlFoeAt;
+    btlLinkHost = lan.isHost = true; lan.state = LINK_READY;
+    btlFoeAt = 0; btlFoe = btlFoeSquad[0]; btlFoe.hp = 0;
+    btlSwapWho = 1; btlMsgCount = 1; int s0 = sent;
+    battleTap(233, 300);
+    ck(btlFoeAt==1 && sent==s0+1 && lastPkt[0]==LM_RESULT, "the host announces a replacement at once");
+    btlLinkHost = lan.isHost = g; btlFoeAt = fa; btlMsgCount = 0; lan.txLive = false;
+  }
 
   // --- and the guest never decides the ending
   lan.youWon = true; lan.state = LINK_DONE;

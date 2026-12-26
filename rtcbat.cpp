@@ -4,6 +4,7 @@
 #include <time.h>
 #include <SensorPCF85063.hpp>
 #include <XPowersLib.h>
+#include "i2clock.h"   // the touch task shares this bus
 
 static SensorPCF85063 rtc;
 static XPowersPMU pmu;
@@ -11,12 +12,14 @@ static bool rtcOk = false;
 static bool pmuOk = false;
 
 bool rtcBegin() {
+  I2cGuard bus;
   rtcOk = rtc.begin(Wire, IIC_SDA, IIC_SCL);
   if (!rtcOk) Serial.println("PCF85063 no detectado");
   return rtcOk;
 }
 
 uint32_t rtcEpoch() {
+  I2cGuard bus;
   if (!rtcOk) return 0;
   RTC_DateTime t = rtc.getDateTime();
   if (t.getYear() < 2025 || t.getYear() > 2120) return 0;  // sin hora valida
@@ -32,6 +35,7 @@ uint32_t rtcEpoch() {
 }
 
 void rtcSetEpoch(uint32_t e) {
+  I2cGuard bus;
   if (!rtcOk) return;
   time_t tt = e;
   struct tm tmv;
@@ -41,6 +45,7 @@ void rtcSetEpoch(uint32_t e) {
 }
 
 bool batBegin() {
+  I2cGuard bus;
   pmuOk = pmu.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL);
   if (!pmuOk) Serial.println("AXP2101 no detectado");
   return pmuOk;
@@ -66,6 +71,7 @@ static int cachedPct = -1;
 static bool cachedCharging = false, cachedUsb = true;
 
 static void refreshPower() {
+  I2cGuard bus;
   uint32_t now = millis();
   if (powerCacheT && now - powerCacheT < 2000) return;
   powerCacheT = now ? now : 1;
@@ -80,6 +86,7 @@ bool batCharging() { refreshPower(); return cachedCharging; }
 bool usbPresent() { refreshPower(); return cachedUsb; }
 
 void pwrSetup() {
+  I2cGuard bus;
   if (!pmuOk) return;
   pmu.setPowerKeyPressOffTime(XPOWERS_POWEROFF_4S);
   pmu.disableIRQ(XPOWERS_AXP2101_ALL_IRQ);
@@ -88,6 +95,7 @@ void pwrSetup() {
 }
 
 bool pwrShortPressed() {
+  I2cGuard bus;
   if (!pmuOk) return false;
   pmu.getIrqStatus();
   bool hit = pmu.isPekeyShortPressIrq();

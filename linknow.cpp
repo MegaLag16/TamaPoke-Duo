@@ -33,6 +33,7 @@ static const uint8_t BROADCAST[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 #define RING_SLOT_BYTES (sizeof(LinkMon) + 16)
 struct RingSlot { uint8_t len; uint8_t buf[RING_SLOT_BYTES]; };
 static RingSlot gRing[RING_SLOTS];
+static volatile int8_t gRssi = 0;                // of the last frame we accepted
 static volatile uint8_t gHead = 0, gTail = 0;   // producer: ISR-ish; consumer: loop
 
 static bool sameMac(const uint8_t *a, const uint8_t *b) {
@@ -54,6 +55,11 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     gStats.foreign++;
     return;
   }
+  // Only a hello of ours may claim the lock. It used to be the first ESP-NOW
+  // frame of ANY kind, and plenty of smart-home gear broadcasts on channel 1:
+  // one bulb talking first and the real rival was then dropped as a stranger.
+  if (!gLocked && !linkIsHello(data, (uint8_t)len)) { gStats.foreign++; return; }
+  if (info && info->rx_ctrl) gRssi = info->rx_ctrl->rssi;
   uint8_t h = gHead, next = (uint8_t)((h + 1) % RING_SLOTS);
   if (next == gTail) { gStats.overflow++; return; }   // full: drop, never block
   gRing[h].len = (uint8_t)len;
@@ -70,7 +76,9 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
 
 static void nowSend(void *, const uint8_t *buf, uint8_t len) {
   if (!gUp) return;
-  esp_now_send(gLocked ? gPeer : BROADCAST, buf, len);
+  // gPeerAdded, not gLocked: the lock is taken on the WiFi task and the address
+  // is only registered on the next poll, and a unicast in between is refused.
+  if (esp_now_send(gPeerAdded ? gPeer : BROADCAST, buf, len) != ESP_OK) gStats.txFail++;
 }
 
 // Adding the locked peer is deferred to the main loop for the same reason the
@@ -100,14 +108,19 @@ void linkNowPoll() {
 }
 
 bool linkNowBegin(Link *l) {
-  if (gUp) return true;
+  // Pairing again while the radio is still up, which is what happens after a
+  // lost link. Start clean: the ring can hold a goodbye from the last session,
+  // and delivering that ended the new one the moment it began.
+  if (gUp) linkNowEnd();
   gLink = l;
   gLocked = false;
   gPeerAdded = false;
   gHead = gTail = 0;
   gStats = LinkNowStats();
+  gRssi = 0;
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
+  esp_wifi_set_ps(WIFI_PS_NONE);   // a radio that naps misses frames
   // A fixed channel, or two devices on different channels never hear each other
   // and it looks like a dead link rather than a mismatch.
   esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
@@ -142,6 +155,7 @@ bool linkNowBegin(Link *l) {
 
 void linkNowEnd() {
   if (!gUp) return;
+  delay(40);                    // let a goodbye leave before the radio goes
   gUp = false;                  // before deinit, so a late callback does nothing
   esp_now_unregister_recv_cb();
   esp_now_unregister_send_cb();
@@ -156,3 +170,4 @@ void linkNowEnd() {
 
 bool linkNowUp() { return gUp; }
 const LinkNowStats &linkNowStats() { return gStats; }
+int8_t linkNowRssi() { return gRssi; }

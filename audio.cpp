@@ -1,6 +1,5 @@
 #include "audio.h"
-#include "gbsynth.h"
-#include "music.h"
+#include "audioseq.h"
 #include "pin_config.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -77,187 +76,66 @@ static bool es8311Init() {
   return true;
 }
 
-// ---- sintetizador de tono cuadrado ----
-struct Note { uint16_t f, ms; };
-
-static const Note N_TAP[]    = {{880, 35}};
-static const Note N_EAT[]    = {{660, 45}, {0, 12}, {660, 45}};
-static const Note N_PLAY[]   = {{784, 45}, {988, 60}};
-static const Note N_HEART[]  = {{1047, 55}, {1319, 90}};
-static const Note N_HATCH[]  = {{523, 80}, {659, 80}, {784, 110}, {1047, 170}};
-static const Note N_EVOLVE[] = {{523, 80}, {659, 80}, {784, 80}, {1047, 90}, {1319, 230}};
-static const Note N_MEDAL[]  = {{784, 70}, {0, 25}, {784, 70}, {0, 25}, {1047, 200}};
-static const Note N_DENY[]   = {{300, 110}, {200, 170}};
-static const Note N_BYE[]    = {{784, 150}, {659, 150}, {523, 280}};
-static const Note N_LEVEL[]  = {{784, 70}, {1047, 130}};
-
-struct SfxDef { const Note *n; uint8_t len; };
-// battle cues, deliberately short: they land between turns, not over them
-static const Note N_HIT[]    = { {180, 40}, {120, 50} };
-static const Note N_BEAM[]   = { {880, 30}, {1180, 30}, {1560, 60} };
-static const Note N_STATUS[] = { {440, 60}, {370, 60}, {330, 90} };
-static const Note N_SUPER[]  = { {1200, 40}, {1600, 40}, {2000, 80} };
-static const Note N_FAINT[]  = { {520, 90}, {400, 110}, {300, 140}, {200, 200} };
-static const Note N_VICTORY[] = { {784, 120}, {784, 120}, {784, 120}, {1047, 320},
-                                  {880, 140}, {1047, 420} };
-
-static const SfxDef SFX[SFX_COUNT] = {
-  {N_TAP, 1}, {N_EAT, 3}, {N_PLAY, 2}, {N_HEART, 2}, {N_HATCH, 4},
-  {N_EVOLVE, 5}, {N_MEDAL, 5}, {N_DENY, 2}, {N_BYE, 3}, {N_LEVEL, 2},
-  {N_HIT, 2}, {N_BEAM, 3}, {N_STATUS, 3}, {N_SUPER, 3}, {N_FAINT, 4},
-  {N_VICTORY, 6},
-};
-
-// A loop, not a one-shot: the task walks it and starts over.
-static const Note M_BATTLE[] = {
-  {392, 150}, {523, 150}, {659, 150}, {523, 150},
-  {440, 150}, {587, 150}, {698, 150}, {587, 150},
-  {392, 150}, {523, 150}, {659, 200}, {0, 100},
-  {659, 120}, {587, 120}, {523, 120}, {440, 240}, {0, 160},
-};
-static const Note M_VICTORY[] = {
-  {784, 140}, {880, 140}, {988, 140}, {1047, 420}, {0, 200},
-};
-struct TuneDef { const Note *n; uint8_t len; bool loop; };
-static const TuneDef MUSIC[] = {
-  { nullptr, 0, false },
-  { M_BATTLE, 17, true },
-  { M_VICTORY, 5, false },
-};
 static volatile uint8_t gMusic = MUS_NONE;
 static volatile uint8_t gVol = 7;
+static volatile uint32_t gGaps = 0;
 
-static int16_t buf[256 * 2];  // estéreo intercalado (L=R)
-static int16_t mono[256];
-static GbSynth gSyn;
+#define CHUNK 256             // samples per write: 16 ms
+#define DMA_MS 90             // what the I2S driver holds: 6 buffers of 240 frames
+#define AMP_TAIL_MS 200       // silence sent before the amplifier goes off
 
-// The SFX tables are written in Hz; the synth speaks the Game Boy's frequency
-// register. Converting here means the cues did not have to be rewritten.
-static uint16_t hzToGb(uint16_t hz) {
-  if (!hz) return 0;
-  int32_t f = 2048 - (int32_t)(131072u / hz);
-  return (f < 0 || f > 2047) ? 0 : (uint16_t)f;
-}
-
-// reproduce un tono (o silencio si f==0) con rampa de ataque/caida anti-click
-static void playTone(uint16_t f, uint16_t ms) {
-  if (!gVol) { delay(ms); return; }   // muted: keep the timing, make no sound
-  int total = SAMPLE_RATE * ms / 1000;
-  int half = f ? (SAMPLE_RATE / (2 * f)) : 0;  // medio periodo en muestras
-  const int16_t amp = (int16_t)(500 * (gVol > 10 ? 10 : gVol));  // 0..5000
-  int phase = 0, done = 0;
-  bool high = true;
-  while (done < total) {
-    int n = total - done; if (n > 256) n = 256;
-    for (int i = 0; i < n; i++) {
-      int16_t s = 0;
-      if (f) {
-        s = high ? amp : -amp;
-        int idx = done + i;
-        if (idx < 64) s = (int16_t)(s * idx / 64);                 // ataque
-        else if (idx > total - 96) s = (int16_t)(s * (total - idx) / 96);  // caida
-        if (++phase >= half) { phase = 0; high = !high; }
-      }
-      buf[i * 2] = s; buf[i * 2 + 1] = s;
-    }
-    i2s.write((uint8_t *)buf, n * 4);
-    done += n;
-  }
-}
-
-// Renders `ms` of audio and pushes it to the codec. Everything sounds through
-// here now -- there is no separate "play a tone" path any more, which is what
-// lets music keep going while an effect cuts across it.
-static void pump(uint32_t ms) {
-  uint32_t left = (uint32_t)((uint64_t)ms * GB_RATE / 1000);
-  while (left) {
-    size_t n = left > 256 ? 256 : left;
-    gSyn.render(mono, n, gVol);
-    for (size_t i = 0; i < n; i++) { buf[i * 2] = mono[i]; buf[i * 2 + 1] = mono[i]; }
-    i2s.write((uint8_t *)buf, n * 4);
-    left -= n;
-  }
-}
+static int16_t buf[CHUNK * 2];  // estéreo intercalado (L=R)
+static int16_t mono[CHUNK];
+static AudioSeq gSeq;
 
 static void audioTask(void *) {
   uint8_t id;
-  // where each music channel has got to, and when its current note ends
-  uint16_t mi1 = 0, mi2 = 0;
-  uint32_t at1 = 0, at2 = 0, clock = 0;
-  uint8_t playing = MUS_NONE;
   bool ampOn = false;
+  uint32_t tail = 0;          // ms of silence sent since the last sound
+  uint32_t lastWrite = 0;
 
   for (;;) {
-    uint8_t m = gMusic;
-    bool wantAudio = (m != MUS_NONE) || gSyn.busy();
-    if (!gOn || !gReady) { gSyn.allOff(); m = MUS_NONE; wantAudio = false; }
+    if (gOn) {
+      gSeq.music(gMusic);
+    } else {
+      gSeq.stop();
+      xQueueReset(gQ);
+    }
+    // Asleep until an effect arrives, or just long enough to notice new music.
+    if (!gSeq.effectBusy() &&
+        xQueueReceive(gQ, &id, (gSeq.active() || ampOn) ? 0 : pdMS_TO_TICKS(40)) == pdTRUE)
+      gSeq.effect(id);
 
-    // An effect always wins the melody voice. With three voices a cue that
-    // mixed politely underneath would just be mud; cutting through is both
-    // simpler and the right priority.
-    if (xQueueReceive(gQ, &id, wantAudio ? 0 : pdMS_TO_TICKS(40)) == pdTRUE) {
-      if (gOn && gReady && id < SFX_COUNT) {
-        if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; }
-        const SfxDef &d = SFX[id];
-        for (uint8_t i = 0; i < d.len; i++) {
-          uint16_t f = hzToGb(d.n[i].f);
-          // percussion for the impact cues, a pulse for everything else
-          if (id == SFX_HIT || id == SFX_FAINT)
-            gSyn.noise(13, -1, 2, d.n[i].ms, (uint16_t)(4 + i * 4));
-          else if (f)
-            gSyn.note(0, f, 1, 14, -1, 4, d.n[i].ms);
-          else
-            gSyn.silence(0);
-          pump(d.n[i].ms);
-        }
-      }
+    if (gSeq.active()) {
+      tail = 0;
+      if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; lastWrite = millis(); }
+    } else if (!ampOn) {
       continue;
-    }
-
-    if (m == MUS_NONE) {
-      if (ampOn && !gSyn.busy()) { digitalWrite(PA, LOW); ampOn = false; }
-      playing = MUS_NONE; mi1 = mi2 = 0; at1 = at2 = clock = 0;
+    } else if (tail >= AMP_TAIL_MS) {
+      // Only now: what was written last is still leaving the DMA buffers for
+      // DMA_MS after the write returns, and cutting the amp clipped it.
+      digitalWrite(PA, LOW);
+      ampOn = false;
       continue;
+    } else {
+      tail += CHUNK * 1000 / GB_RATE;
     }
 
-    if (m != playing) { playing = m; mi1 = mi2 = 0; at1 = at2 = clock = 0; }
-    if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; }
-
-    // 0 = the gym leader battle, 3 = the victory fanfare. Winning used to play
-    // index 2, which is the WILD BATTLE theme -- so a win sounded like the fight
-    // had started again.
-    const MusicTrack &t = MUSIC_TBL[(m == MUS_VICTORY) ? 3 : 0];
-    // start whichever channel is due
-    if (clock >= at1) {
-      if (mi1 >= t.n1) {                       // loop, or stop a one-shot
-        if (m == MUS_VICTORY) { gMusic = MUS_NONE; continue; }
-        mi1 = 0; at1 = clock;
-      }
-      const MusicNote &n = t.ch1[mi1++];
-      if (n.freq) gSyn.note(0, n.freq, n.duty, n.vol, n.envDir, n.envPeriod, n.ms);
-      else gSyn.silence(0);
-      at1 = clock + n.ms;
-    }
-    if (clock >= at2) {
-      if (mi2 >= t.n2) { mi2 = 0; at2 = clock; }
-      const MusicNote &n = t.ch2[mi2++];
-      if (n.freq) gSyn.note(1, n.freq, n.duty, n.vol, n.envDir, n.envPeriod, n.ms);
-      else gSyn.silence(1);
-      at2 = clock + n.ms;
-    }
-    uint32_t next = (at1 < at2) ? at1 : at2;
-    if (next <= clock) next = clock + 5;
-    uint32_t step = next - clock;
-    if (step > 60) step = 60;                  // stay responsive to an effect
-    pump(step);
-    clock += step;
+    gSeq.render(mono, CHUNK, gVol);
+    for (size_t i = 0; i < CHUNK; i++) { buf[i * 2] = mono[i]; buf[i * 2 + 1] = mono[i]; }
+    if (millis() - lastWrite > DMA_MS) gGaps = gGaps + 1;   // the speaker ran dry
+    i2s.write((uint8_t *)buf, sizeof(buf));
+    lastWrite = millis();
   }
 }
 
-void audioMusic(uint8_t id) { gMusic = (id < 3) ? id : MUS_NONE; }
+uint32_t audioGaps() { return gGaps; }
 
-void audioSetVolume(uint8_t v) {
+void audioMusic(uint8_t id) { gMusic = (id < MUS_COUNT) ? id : MUS_NONE; }
+
+void audioSetVolume(uint8_t v, bool store) {
   gVol = v > 10 ? 10 : v;
+  if (!store) return;
   Preferences p;
   p.begin("tamapoke", false);
   p.putUChar("vol", gVol);
@@ -287,7 +165,8 @@ void audioBegin() {
 
   gReady = true;
   gQ = xQueueCreate(8, sizeof(uint8_t));
-  xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 1, nullptr, 0);
+  // Above the touch task (2): it needs very little time, but needs it every 90 ms.
+  xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 0);
   sfxPlay(SFX_HATCH);  // jingle de arranque (confirma que suena)
 }
 

@@ -14,7 +14,7 @@ Formato TPAK (little-endian):
   count x { uint8 nameLen; char name[nameLen]; uint32 size }   (indice)
   ...datos de cada fichero, en el mismo orden...
 
-El instalador (web/index.html) lo descarga, lo parte por el indice y manda cada
+El instalador (docs/index.html) lo descarga, lo parte por el indice y manda cada
 fichero a la placa con el protocolo PUT (igual que tools/send_sd.py).
 """
 import glob
@@ -23,7 +23,7 @@ import struct
 
 HERE = os.path.dirname(__file__)
 MONS = os.path.join(HERE, 'sdcard', 'mons')
-WEB = os.path.join(HERE, '..', 'web')
+WEB = os.path.join(HERE, '..', 'docs')
 
 # DERIVED from dex_data.py, never a second copy of it. The old line here said
 # "Must match REGIONS in dex_data.py" and then silently did not: Sinnoh landed

@@ -39,7 +39,7 @@ static void loadBlob(Preferences &p, const char *key, void *dst, size_t n) {
 
 void Pet::begin() {
   prefs.begin("tamapoke", false);
-  opened = true;
+  prefs.opened = true;
   // Zeroed BEFORE the branch below, not inside load(): getBytes() leaves its
   // destination untouched when the key is missing, and the fresh-install path
   // returns without ever calling load(). Without this a begin() after a factory
@@ -158,6 +158,7 @@ void Pet::update(uint32_t nowMs) {
   while (nowMs - lastTick >= PET_TICK_MS) {
     lastTick += PET_TICK_MS;
     tick();
+    liveMinutes++;
   }
 }
 
@@ -315,6 +316,42 @@ void Pet::snapshotForParty() {
 // animacion para que el paron de la escritura a flash no se vea)
 void Pet::saveNow() { save(); }
 
+bool Pet::saveChecked() {
+  if (!prefs.opened) return false;
+  save();
+  Preferences p;
+  if (!p.begin("tamapoke", true)) return false;
+  // The first and last keys save() writes, and what it would hurt most to lose
+  char nk[sizeof(nick)] = "";
+  p.getString("nick", nk, sizeof(nk));
+  uint8_t dex[sizeof(dexReg)] = { 0 };
+  p.getBytes("dexreg", dex, sizeof(dex));
+  uint8_t mv[sizeof(moves)] = { 0 };
+  p.getBytes("mvs", mv, sizeof(mv));
+  uint16_t bx[GYM_REGIONS - 1] = { 0 }, bhx[GYM_REGIONS - 1] = { 0 };
+  p.getBytes("badgX", bx, sizeof(bx));
+  p.getBytes("badhX", bhx, sizeof(bhx));
+  // every default is a value the field cannot hold, or differs from the live one
+  return p.getUChar("full", 255) == fullness &&
+         p.isKey("dexn") && p.getShort("dexn", -2) == speciesId &&
+         p.getUInt("age", ~ageMinutes) == ageMinutes &&
+         p.getUChar("tatk", 255) == trAtk && p.getUChar("tdef", 255) == trDef &&
+         p.getUChar("tspe", 255) == trSpe &&
+         p.getUShort("badg", ~badges) == badges &&
+         p.getUShort("badh", ~badgesHard) == badgesHard &&
+         p.getUShort("tmedal", ~totalMedals) == totalMedals &&
+         !memcmp(dex, dexReg, sizeof(dex)) && !memcmp(mv, moves, sizeof(mv)) &&
+         !memcmp(bx, badgesX, sizeof(bx)) && !memcmp(bhx, badgesHardX, sizeof(bhx)) &&
+         p.isKey("nick") && !strcmp(nk, nick);
+}
+
+void Pet::saveSoon() {
+  // An unopened Pet never writes, so it must not look as if it wanted to
+  if (!DEFER_SAVES || !prefs.opened) { save(); return; }
+  pendingSave = true;
+  saveAsked = true;
+}
+
 void Pet::flushSave() {
   if (pendingSave) save();
 }
@@ -456,6 +493,39 @@ int16_t Pet::pickEggSpecies() {
     }
   }
   return rg.starters[random(rg.starterCount)];  // inalcanzable, por si acaso
+}
+
+// Who turns up in a wild encounter. Unlike an egg this can be an evolved form,
+// so the level decides what is plausible: nothing appears below the level it
+// evolves at, and a basic form stops appearing well after it should have grown.
+// Legendaries are a 1 in 50 roll and only at 50 and up. The art rules are the
+// eggs' own -- a creature this device cannot draw never appears.
+int16_t pickWildSpecies(uint8_t region, uint8_t lvl) {
+  const RegionInfo &rg = REGIONS[eggRegionFallback(region % REGION_COUNT)];
+  static uint8_t from[DEX_COUNT + 1];      // the level each form is reached at
+  memset(from, 0, sizeof(from));
+  for (int16_t d = 1; d <= DEX_COUNT; d++) {
+    uint16_t to = DEX_TBL[d].evolvesTo;
+    if (to && to <= DEX_COUNT) from[to] = DEX_TBL[d].evolveLevel;
+  }
+  for (int i = 0; i < EEVEE_EVO_COUNT; i++) from[EEVEE_EVOS[i]] = DEX_TBL[DEX_EEVEE].evolveLevel;
+
+  const bool legend = lvl >= 50 && random(50) == 0;
+  // pass 0 is the full rule; pass 1 drops the upper bound and the legendary roll
+  for (int pass = 0; pass < 2; pass++) {
+    int16_t pick = 0;
+    int n = 0;
+    for (int16_t d = rg.lo; d <= rg.hi; d++) {
+      const DexEntry &e = DEX_TBL[d];
+      if (!regionAvailable(regionOfDex(d)) || !speciesHasArt(d)) continue;
+      if ((e.rarity == R_LEGENDARIO) != (legend && pass == 0)) continue;
+      if (from[d] > lvl) continue;
+      if (pass == 0 && e.evolvesTo && lvl > e.evolveLevel + 12) continue;
+      if (random(++n) == 0) pick = d;      // reservoir: no candidate array
+    }
+    if (pick) return pick;
+  }
+  return rg.starters[0];
 }
 
 // Rolls a species of a GIVEN tier inside a region. Used when the player changes
@@ -877,6 +947,15 @@ bool Pet::canRunawayNow() const {
          neglectTicks >= RUNAWAY_TICKS && inTotalNeglect();
 }
 
+bool Pet::canWildBattle() const {
+  return !isEgg() && !sleeping && ceremony == CER_NONE && energy >= WILD_ENERGY_MIN;
+}
+
+void Pet::spendWildBattle() {
+  energy = dropTo(energy, WILD_ENERGY_COST, 0);
+  saveSoon();
+}
+
 bool Pet::canRetireNow() const {
   if (frozen) return false;     // a companion is never given up
   return !isEgg() && !sleeping && ceremony == CER_NONE && !starterPick;
@@ -1022,7 +1101,7 @@ void Pet::feedBerry(uint8_t color) {
   }
   eatUntil = millis() + EAT_ANIM_MS;
   registerCare();
-  save();
+  saveSoon();
 }
 
 void Pet::feedCandy() {
@@ -1033,7 +1112,7 @@ void Pet::feedCandy() {
   weight = clamp100(weight + 12);  // las chuches pasan factura
   eatUntil = millis() + EAT_ANIM_MS;
   registerCare();
-  save();
+  saveSoon();
 }
 
 uint8_t Pet::playResult(uint8_t score) {
@@ -1046,6 +1125,7 @@ uint8_t Pet::playResult(uint8_t score) {
   uint8_t before = trDef;
   uint8_t gain = score / 2;
   if (gain > 18) gain = 18;          // the same per-session ceiling as the bag
+  if (gain) gain += buddyBonus;
   uint16_t v = (uint16_t)trDef + gain;
   trDef = v > trMaxDef() ? trMaxDef() : (uint8_t)v;
   gain = trDef - before;
@@ -1062,7 +1142,7 @@ uint8_t Pet::playResult(uint8_t score) {
   // ceiling.
   addBond((uint8_t)(2 + gain / 6));
   registerCare();
-  save();
+  saveSoon();
   return gain;
 }
 
@@ -1085,14 +1165,61 @@ uint8_t Pet::rewardTraining(uint8_t amount, uint8_t &which) {
   }
   // The IV-bound ceiling is never crossed: a mediocre individual not reaching
   // as far is the whole point of trMaxFor().
-  save();
+  saveSoon();
   return amount;
+}
+
+uint8_t Pet::miniWorth(uint8_t kind, uint8_t game, uint16_t score) {
+  // points per unit differ because the games score so differently: in order,
+  // rounds, berries, right answers, rhythm points, mazes, hurdles; then fish,
+  // pairs, rocks dodged, treasures, points on the target, coins, Digletts
+  if (!score) return 0;
+  int s = score;
+  if (kind == 3) return min(30, 6 + (game < 6 ? 3 * s : s));
+  switch (game) {
+    case 1: s /= 4; break;
+    case 3: s /= 60; break;
+    case 4: s *= 3; break;
+    case 6: s = s * 3 / 4; break;
+    case 8: s /= 5; break;
+    case 9: s /= 5; break;
+    case 12: s /= 4; break;
+    default: s /= 2;
+  }
+  return min(9, s);
+}
+
+uint8_t Pet::playMini(uint8_t game, uint8_t kind, uint16_t score) {
+  if (ceremony != CER_NONE || isEgg() || game >= MINI_GAMES) return 0;
+  if (!score) return 0;              // opening one and walking out is worth nothing
+  uint8_t gain = miniWorth(kind, game, score);
+  if (kind == 3) {
+    joy = clamp100(joy + gain);
+    energy = dropTo(energy, 3, 5);
+  } else {
+    if (gain) gain += buddyBonus;
+    uint8_t &tr = kind == 0 ? trAtk : kind == 1 ? trSpe : trDef;
+    uint8_t cap = kind == 0 ? trMaxAtk() : kind == 1 ? trMaxSpe() : trMaxDef();
+    uint8_t room = tr < cap ? cap - tr : 0;
+    if (gain > room) gain = room;
+    tr += gain;
+    joy = clamp100(joy + 4);
+    energy = dropTo(energy, 6, 5);
+    fullness = dropTo(fullness, 3, 5);
+    weight = weight > 4 ? weight - 4 : 0;
+  }
+  if (score > miniHi[game]) miniHi[game] = score;
+  addBond(2);
+  registerCare();
+  saveSoon();
+  return gain;
 }
 
 uint8_t Pet::trainSpeed(uint16_t hits) {
   if (ceremony != CER_NONE || isEgg()) return 0;
   uint8_t gain = hits / 2;          // ~2 reactions = 1 point
   if (gain > 18) gain = 18;         // same per-session ceiling as the bag
+  if (gain) gain += buddyBonus;
   uint8_t before = trSpe;
   uint8_t v = trSpe + gain;
   trSpe = v > trMaxSpe() ? trMaxSpe() : v;   // el IV pone el techo
@@ -1109,7 +1236,7 @@ uint8_t Pet::trainSpeed(uint16_t hits) {
   // ceiling.
   addBond((uint8_t)(2 + gain / 6));
   registerCare();
-  save();
+  saveSoon();
   return gain;
 }
 
@@ -1117,6 +1244,7 @@ uint8_t Pet::trainStrength(uint16_t hits) {
   if (ceremony != CER_NONE || isEgg()) return 0;
   uint8_t gain = hits / 4;          // ~4 golpes = 1 punto de entrenamiento
   if (gain > 18) gain = 18;         // tope por sesion: la FUE se forja a fuego lento
+  if (gain) gain += buddyBonus;
   uint8_t before = trAtk;
   uint8_t v = trAtk + gain;
   trAtk = v > trMaxAtk() ? trMaxAtk() : v;  // el IV pone el techo
@@ -1134,7 +1262,7 @@ uint8_t Pet::trainStrength(uint16_t hits) {
   // ceiling.
   addBond((uint8_t)(2 + gain / 6));
   registerCare();
-  save();
+  saveSoon();
   return gain;
 }
 
@@ -1147,7 +1275,7 @@ void Pet::play() {
   heartUntil = millis() + HEART_MS;
   addBond(2);
   registerCare();
-  save();
+  saveSoon();
 }
 
 // The hour off the RTC, the same source the scene uses. With no clock at all
@@ -1198,7 +1326,7 @@ void Pet::setScreenOff(bool off) {
     sleepAuto = SLEEP_NONE;
   }
   applyAutoSleep();
-  save();
+  saveSoon();
 }
 
 void Pet::toggleLight() {
@@ -1209,7 +1337,7 @@ void Pet::toggleLight() {
   // not be undone a minute later by the auto-sleep, and neither must putting
   // it to bed early.
   sleepAuto = SLEEP_PLAYER;
-  save();
+  saveSoon();
 }
 
 void Pet::clean() {
@@ -1218,7 +1346,7 @@ void Pet::clean() {
   hygiene = 100;
   addBond(1);
   registerCare();
-  save();
+  saveSoon();
 }
 
 void Pet::caress() {
@@ -1233,7 +1361,7 @@ void Pet::caress() {
 void Pet::eggTap() {
   if (!isEgg()) return;
   if (++eggTaps >= 3) hatch();
-  else save();
+  else saveSoon();
 }
 
 PetMood Pet::mood() const {
@@ -1248,10 +1376,18 @@ void Pet::save() {
   // fixture, anything built to be read and thrown away. It shares the single
   // NVS namespace with the real creature, so letting it write means it
   // OVERWRITES the player's pet. See the note on `opened` in pet.h.
-  if (!opened) return;
+  if (!prefs.opened) return;
   ticksSinceSave = 0;
   pendingSave = false;
-  prefs.putUChar("full", fullness);
+  saveAsked = false;
+  // A refused write used to be silent, and a whole day of play was lost behind
+  // it. If the first one does not take, reopen the save and carry on.
+  if (!prefs.putUChar("full", fullness)) {
+    prefs.end();
+    prefs.begin("tamapoke", false);
+    bool ok = prefs.putUChar("full", fullness) != 0;
+    Serial.println(ok ? "save: reopened" : "save: FAILED");
+  }
   prefs.putUChar("joy", joy);
   prefs.putUChar("ene", energy);
   prefs.putUChar("hyg", hygiene);
@@ -1302,6 +1438,7 @@ void Pet::save() {
   prefs.putUShort("ghi", gameHi);
   prefs.putUShort("shi", strHi);
   prefs.putUShort("qhi", spdHi);
+  prefs.putBytes("mghi", miniHi, sizeof(miniHi));
   prefs.putString("nick", nick);
 }
 
@@ -1368,6 +1505,7 @@ void Pet::load() {
   gameHi = prefs.getUShort("ghi", 0);
   strHi = prefs.getUShort("shi", 0);
   spdHi = prefs.getUShort("qhi", 0);
+  loadBlob(prefs, "mghi", miniHi, sizeof(miniHi));
   prefs.getString("nick", nick, sizeof(nick));
   // Moves load last: relearnFromLevel() needs speciesId and ageMinutes, both of
   // which are read above. A save from before moves existed has no "mvs" key and

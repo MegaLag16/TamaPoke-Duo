@@ -16,13 +16,16 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT"
 
 # Keep this list in step with the tables in README.md § Screens.
-SHOTS="main region starter starterj btlmenu btlmoves gympick gymsj dexpick gallery gallery2 player player2 box egg lanready pick moves win"
+SHOTS="main region starter starterj btlmenu btlmoves gympick gymsj dexpick gallery gallery2 player player2 box egg lanready pick moves win wild btlrun train mini minip mini2 mini4 mini5 mini6 mini8 mini9 mini11 mini12 speed menu party friend"
+
+# the creature and level each picture is taken with
+args() { case "$1" in main|friend) echo "--dex 5 --lvl 20";; mini*|wild|speed|menu|train|party) echo "--dex 6 --lvl 40";; esac; }
 
 echo "Building the emulator..."
 bash tools/emu/build.sh >/dev/null
 
 for s in $SHOTS; do
-  tools/emu/tamapoke-emu --shot "$s" --out "$TMP/$s.ppm" >/dev/null 2>&1 || {
+  tools/emu/tamapoke-emu --shot "$s" $(args "$s") --out "$TMP/$s.ppm" >/dev/null 2>&1 || {
     echo "  $s: FAILED"; continue; }
   if command -v sips >/dev/null; then
     sips -s format png "$TMP/$s.ppm" --out "$OUT/$s.png" >/dev/null

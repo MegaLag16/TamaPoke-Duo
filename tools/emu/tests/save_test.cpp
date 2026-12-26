@@ -26,7 +26,7 @@ int main(){
   // --- a save worth losing: a raised creature, a full party, a filled box,
   // both ladders, a Pokedex with holes in it, a named trainer
   Pet pet;
-  pet.begin();
+  pet.begin(); party.begin();
   pet.dbgHatchAs(6,true);
   pet.ageMinutes = 72UL*MINUTES_PER_LEVEL;
   pet.ivAtk=31; pet.ivDef=7; pet.ivSpe=22; pet.ivHp=19;
@@ -38,6 +38,7 @@ int main(){
   pet.badges = 0x00BF; pet.badgesHard = 0x000A;
   pet.streak = 12; pet.bestStreak = 19; pet.totalMedals = 41;
   pet.gameHi = 33; pet.strHi = 21; pet.spdHi = 9;
+  for (int i = 0; i < 6; i++) pet.miniHi[i] = 500 + i;
   pet.bond = 77; pet.careMistakes = 2; pet.weight = 55;
   pet.dexReg[0] = 0x5A; pet.dexReg[9] = 0xC3; pet.dexShinyReg[3] = 0x11;
   for (int i=0;i<PARTY_SLOTS;i++){ PartyMon m; m.dex=20+i*7; m.level=40+i;
@@ -113,6 +114,9 @@ int main(){
   ck(p2.badges==0x00BF && p2.badgesHard==0x000A, "both badge ladders");
   ck(p2.streak==12 && p2.bestStreak==19 && p2.totalMedals==41, "streak and medals");
   ck(p2.gameHi==33 && p2.strHi==21 && p2.spdHi==9, "every minigame record");
+  bool mini = true;
+  for (int i = 0; i < 6; i++) mini &= p2.miniHi[i] == 500 + i;
+  ck(mini, "and the best score in each mini game");
   ck(p2.bond==77 && p2.careMistakes==2 && p2.weight==55, "bond, mistakes, weight");
   // A superset, not an equality: begin() re-registers the LIVE species on every
   // load (pet.cpp:1011, seeding the dex for saves older than it existed), so

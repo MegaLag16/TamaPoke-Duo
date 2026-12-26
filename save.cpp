@@ -30,8 +30,9 @@ const SaveField SAVE_FIELDS[] = {
   { "strk", SK_U16 },   { "bstrk", SK_U16 },  { "cday", SK_U32 },
   { "medal", SK_U16 },  { "tmedal", SK_U16 }, { "mstone", SK_U16 },
   { "ghi", SK_U16 },    { "shi", SK_U16 },    { "qhi", SK_U16 },
+  { "mghi", SK_BYTES },
   // the banked creatures
-  { "party", SK_BYTES }, { "box", SK_BYTES },
+  { "party", SK_BYTES }, { "box", SK_BYTES }, { "frnd", SK_BYTES },
   // settings, so a restored device plays the way it did
   { "lang", SK_U8 },    { "snd", SK_BOOL },   { "vol", SK_U8 },
 };

@@ -6,8 +6,8 @@
 // emulator, so it can be tested. Everything that touches ESP-NOW lives here and
 // is stubbed out for the emulator, which has no radio at all.
 //
-// UNTESTED. Nothing in this file has run on hardware -- it needs two boards.
-// Treat the first bring-up as debugging, not as verification.
+// It has paired two real boards once and started a fight, which then dropped.
+// Everything since is unproven on hardware: judge it by the numbers below.
 
 bool linkNowBegin(Link *l);   // brings up WiFi + ESP-NOW; false if either fails
 void linkNowEnd();            // frees the radio again -- it costs real current
@@ -18,10 +18,11 @@ bool linkNowUp();
 // parks bytes in a ring that this drains. Call once a frame, alongside tick().
 void linkNowPoll();
 
-// Diagnostics for the first bring-up, since none of this has ever run:
+// Diagnostics, shown on the LAN screen and printed when the radio goes down:
 // how many packets arrived, how many were sent, how many the radio reported
 // as undelivered, and how many were dropped for coming from another device.
 struct LinkNowStats {
   uint32_t rx, tx, txFail, foreign, overflow;
 };
 const LinkNowStats &linkNowStats();
+int8_t linkNowRssi();         // dBm of the last frame heard, 0 = none yet

@@ -32,7 +32,7 @@
 // whole handshake without a radio, and a deliberately lossy transport exercises
 // all of the above. Only the radio itself is unverifiable here.
 
-#define LINK_PROTO 2        // bump on ANY wire change; a mismatch is refused
+#define LINK_PROTO 3        // bump on ANY wire change; a mismatch is refused
 #define LINK_MAX_PAYLOAD 200
 #define LINK_NAME_LEN 12
 
@@ -45,6 +45,15 @@
 #define LINK_JITTER_MS 200
 #define LINK_PAIR_TIMEOUT_MS 20000    // waiting for a peer that may not exist
 #define LINK_BATTLE_TIMEOUT_MS 12000  // mid-fight, where one is known to be there
+// Silence is NOT proof that the peer left. Once both squads were known nothing
+// was said until somebody picked a move, so two players reading their menus for
+// 12 s were each declared gone by the other. A side with nothing else to say
+// pings on this interval, which makes the deadline above measure the radio
+// rather than how long a person thinks.
+#define LINK_PING_MS 1000
+// The final END has nothing after it to supersede it and is never answered, so
+// it is repeated a fixed number of times instead of until acknowledged.
+#define LINK_END_REPEATS 10
 
 // An action is a move slot, or a switch with the high bit set. One message
 // rather than two, so turn matching and resend have a single path -- which is
@@ -80,6 +89,16 @@ enum LinkMsg : uint8_t {
   LM_END,
   LM_BYE,        // leaving on purpose, so the peer need not wait for a timeout
   LM_REMATCH,    // go again with the same squads
+  LM_PING,       // still here, nothing to say; see LINK_PING_MS
+};
+
+// Why a link ended, so the screen can say something a player can act on. "Out
+// of range" and "they pressed RUN" used to read identically.
+enum LinkLost : uint8_t {
+  LL_NONE = 0,
+  LL_SILENT,     // nothing heard for the whole deadline: radio or power
+  LL_LEFT,       // they said goodbye
+  LL_RESTARTED,  // they are pairing again from scratch, so this fight is over
 };
 
 // A creature on the wire. Deliberately not `Combatant` itself: that carries
@@ -106,8 +125,10 @@ struct LinkResult {
   uint8_t hostMove, guestMove;
   uint16_t hostDmg, guestDmg;
   uint8_t hostIdx, guestIdx;   // which squad member is out on each side
-  uint8_t flags;               // bit0 crit, bit1 super, bit2 a faint happened
+  uint8_t flags;               // bit0 crit, bit1 super, bit2 a faint happened,
+                               // bit3 LR_SYNC
 };
+#define LR_SYNC 0x08           // no turn was played: only who is out has changed
 
 struct Link {
   uint8_t state = LINK_OFF;
@@ -117,6 +138,10 @@ struct Link {
   uint16_t id = 0;             // breaks the tie when both sides offer to host
   uint16_t peerId = 0;
   char peerName[LINK_NAME_LEN] = "";
+  char myName[LINK_NAME_LEN] = "";   // what WE announce; peerName is theirs
+  uint8_t lost = LL_NONE;            // a LinkLost, meaningful once LINK_LOST
+  uint8_t bareHellos = 0;            // see LM_HELLO in onPacket
+  uint8_t endLeft = 0;               // repeats of END still owed
 
   LinkMon mine[TRAINER_TEAM_MAX];
   uint8_t mineN = 0;
@@ -140,6 +165,7 @@ struct Link {
   uint8_t txN = 0;
   bool txLive = false;
   uint32_t txAt = 0;
+  uint32_t pingAt = 0;
   uint32_t lastRx = 0;
   uint8_t resendSeq = 0;       // varies the resend interval, see LINK_JITTER_MS
   bool sawRx = false;          // onPacket has no clock; tick() stamps it
@@ -176,6 +202,9 @@ struct Link {
 // compatible and refusing it would be noise. These are the things that would
 // actually make one device read a packet differently from the other.
 uint16_t linkBuildTag();
+
+// Is this frame one of OUR hellos? The radio asks before locking onto a sender.
+bool linkIsHello(const uint8_t *buf, uint8_t len);
 
 // Builds the wire form of a combatant, so both ends agree on what a creature is.
 // linkMonTo VALIDATES: everything it produces is safe to index a table with,

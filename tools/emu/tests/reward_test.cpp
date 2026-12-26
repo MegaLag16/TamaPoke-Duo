@@ -105,6 +105,7 @@ int main(){
     uint8_t which=0;
     p.rewardTraining(6, which);
     uint8_t a=p.trAtk, d=p.trDef, s=p.trSpe;
+    p.flushSave();                 // it waits for a quiet moment now; the loop does this
     Pet q; q.begin();
     ck(q.trAtk==a && q.trDef==d && q.trSpe==s, "the training is persisted");
   }

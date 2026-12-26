@@ -16,7 +16,7 @@ extern const uint8_t GLCD_FONT[];   // classic 5x7, from the real library
 class Arduino_DataBus {};
 class Arduino_ESP32QSPI : public Arduino_DataBus {
 public:
-  Arduino_ESP32QSPI(int, int, int, int, int, int) {}
+  Arduino_ESP32QSPI(int, int, int, int, int, int, bool = false) {}
 };
 class Arduino_CO5300 {
 public:
@@ -39,8 +39,9 @@ public:
       : _w(w), _h(h), _panel(p), fb(w * h, 0) {}
 
   bool begin(uint32_t = 0) { return true; }
-  void flush() { frameReady = true; }
+  virtual void flush(bool = false) { frameReady = true; }   // virtual in the real one too
   const uint16_t *buffer() const { return fb.data(); }
+  uint16_t *getFramebuffer() { return fb.data(); }
 
   inline void px(int x, int y, uint16_t c) {
     if (x < 0 || y < 0 || x >= _w || y >= _h) return;

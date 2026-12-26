@@ -132,6 +132,7 @@ bool pwrShortPressed() { return false; }
 
 // --- audio (silent) ---
 void audioBegin() {}
+uint32_t audioGaps() { return 0; }
 void sfxPlay(uint8_t) {}
 // no radio here; the protocol itself is exercised by tests/link_test.cpp
 struct Link;
@@ -143,16 +144,31 @@ bool linkNowUp() { return false; }
 void linkNowPoll() {}
 static LinkNowStats gNoStats;
 const LinkNowStats &linkNowStats() { return gNoStats; }
+int8_t linkNowRssi() { return 0; }
 // audio is silent here, but the sketch calls these, so they have to exist
-static uint8_t g_emuVol = 7, g_emuMusic = 0;
+uint8_t g_emuVol = 7, g_emuMusic = 0;
 void audioMusic(uint8_t id) { g_emuMusic = id; }
-void audioSetVolume(uint8_t v) { g_emuVol = v > 10 ? 10 : v; }
+uint8_t g_emuVolStored = 7;            // what a reboot would come back with
+void audioSetVolume(uint8_t v, bool store) {
+  g_emuVol = v > 10 ? 10 : v;
+  if (store) g_emuVolStored = g_emuVol;
+}
 uint8_t audioVolume() { return g_emuVol; }
-void audioSetEnabled(bool on) { (void)on; }
-bool audioEnabled() { return true; }
+static bool g_emuSnd = true;
+void audioSetEnabled(bool on) { g_emuSnd = on; }
+bool audioEnabled() { return g_emuSnd; }
 
 // Why the last run ended. The tests link this file but not main_sdl.cpp, so the
 // state lives here and the GUI sets it after reading a simulated crash.
 static int g_resetReason = ESP_RST_POWERON;
 esp_reset_reason_t emuResetReason() { return g_resetReason; }
 void emuSetResetReason(int r) { g_resetReason = r; }
+
+// ---- motion sensor: absent unless a test says which way is up
+#include "tilt.h"
+bool g_imuThere = false;
+Vec3 g_imuUp = { 0, 0, 1 };
+static bool imuOn = false;
+bool imuBegin() { imuOn = g_imuThere; return imuOn; }
+void imuEnd() { imuOn = false; }
+bool imuRead(Vec3 &up) { if (!imuOn) return false; up = g_imuUp; return true; }

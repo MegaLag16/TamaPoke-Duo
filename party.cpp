@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "dex.h"
+#include "friends.h"
 
 Party party;
 
@@ -74,6 +75,7 @@ void Party::begin() {
     if (s.dex < 1 || s.dex > DEX_COUNT) s.dex = 0;
     s.nick[sizeof(s.nick) - 1] = 0;
   }
+  friends.begin();     // friendship goes by slot, so it loads right behind them
 }
 
 void Party::save() {
@@ -82,6 +84,22 @@ void Party::save() {
 
 void Party::boxSave() {
   prefs.putBytes("box", box, sizeof(box));
+}
+
+// Every change to the party or the box is written on the spot, so normally there
+// is nothing to do: this rewrites only a blob that does not match.
+static bool stored(const char *key, const void *want, size_t n) {
+  uint8_t have[sizeof(party.box)];
+  Preferences p;
+  if (n > sizeof(have) || !p.begin("tamapoke", true)) return false;
+  return p.getBytesLength(key) == n && p.getBytes(key, have, n) == n &&
+         !memcmp(have, want, n);
+}
+
+bool Party::saveChecked() {
+  if (!stored("party", slots, sizeof(slots))) save();
+  if (!stored("box", box, sizeof(box))) boxSave();
+  return stored("party", slots, sizeof(slots)) && stored("box", box, sizeof(box));
 }
 
 uint8_t Party::boxCount() const {
@@ -102,6 +120,7 @@ bool Party::boxAdd(const PartyMon &m) {
   if (i < 0) return false;
   box[i] = m;
   boxSave();
+  friends.cleared(PARTY_SLOTS + i);
   return true;
 }
 
@@ -109,6 +128,7 @@ void Party::boxReleaseAt(uint8_t i) {
   if (i >= BOX_SLOTS) return;
   box[i] = PartyMon();
   boxSave();
+  friends.cleared(PARTY_SLOTS + i);
 }
 
 void Party::swapPartyBox(uint8_t partyIdx, uint8_t boxIdx) {
@@ -118,6 +138,7 @@ void Party::swapPartyBox(uint8_t partyIdx, uint8_t boxIdx) {
   box[boxIdx] = t;
   save();
   boxSave();
+  friends.swapped(partyIdx, PARTY_SLOTS + boxIdx);
 }
 
 uint8_t Party::count() const {
@@ -138,6 +159,7 @@ bool Party::add(const PartyMon &m) {
   if (i < 0) return false;
   slots[i] = m;
   save();
+  friends.cleared(i);
   return true;
 }
 
@@ -145,12 +167,14 @@ void Party::replaceAt(uint8_t i, const PartyMon &m) {
   if (i >= PARTY_SLOTS) return;
   slots[i] = m;
   save();
+  friends.cleared(i);
 }
 
 void Party::releaseAt(uint8_t i) {
   if (i >= PARTY_SLOTS) return;
   slots[i] = PartyMon();
   save();
+  friends.cleared(i);
 }
 
 // Mirrors calcStat() in pet.cpp: base + level + IV contribution + training.

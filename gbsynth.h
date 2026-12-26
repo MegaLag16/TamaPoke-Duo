@@ -24,7 +24,7 @@
 // this without flashing a board first.
 
 #define GB_RATE 16000        // samples per second, matching the I2S setup
-#define GB_VOICES 3          // pulse 1, pulse 2, noise
+#define GB_VOICES 4          // pulse 1, pulse 2, noise, wave
 
 // Frequency in the Game Boy's own units: Hz = 131072 / (2048 - f), f < 2048.
 // The music and cry data in the pret disassemblies is written in these, so
@@ -43,6 +43,7 @@ struct GbVoice {
   uint32_t envCount = 0;     // samples until the next envelope step
   uint32_t left = 0;         // samples remaining in this note
   bool noise = false;
+  const uint8_t *wave = nullptr;   // 32 four-bit points, for the wave voice
   uint16_t lfsr = 0x7FFF;    // the noise channel's shift register
 };
 
@@ -55,6 +56,10 @@ class GbSynth {
   // small is a bright hiss, large is a low rumble.
   void noise(uint8_t vol, int8_t envDir, uint8_t envPeriod, uint32_t ms,
              uint16_t period);
+  // The bass. `instrument` picks one of the game's waveforms, `level` is the
+  // hardware's: 1 full, 2 half, 3 quarter. Sounds an octave below a pulse voice
+  // given the same frequency, as on the hardware.
+  void wave(uint16_t gbFreq, uint8_t instrument, uint8_t level, uint32_t ms);
   void silence(uint8_t ch);
   void allOff();
   bool busy() const;

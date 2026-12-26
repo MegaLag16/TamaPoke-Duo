@@ -45,7 +45,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISIS", "QUEMADURA", "VENENO", "DORMIDO", "CONGELADO", "CONFUSION",
     "Has ganado!", "Has perdido...",
     "%s saca a %s", "Adelante, %s!", "GIMNASIOS", "MEDALLAS %u/8", "ENTRENADOR", "VELOCIDAD +%u", "toca: cambiar avatar", "%u en total", "NORMAL", "DIFICIL",
- "ELEGIDOS %u/%u", "LUCHAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "MEDALLA NUEVA!", "VOL %u", "CAJA %u/%u", "cambiar con %s: elige hueco", "CAJA", "TRAER", "solo con un huevo", "COMBATE LAN", "CREAR", "UNIRSE", "buscando...", "listo!", "version distinta", "crear o unirse", "rival: %u mons", "el rival se fue", "esperando al rival...", "OTRA VEZ", "HUIR", "de que region viene el huevo", "%s +%u", "ya no puede entrenar mas", "ELIGE TU REGION", "RETIRAR", "Retirarla ya?", "la siguiente evoluciona un dia mas tarde", "evoluciona un dia mas tarde",   "FALTA PACK", "SOLTAR", "se va para siempre", "AL EQUIPO", "no se unira a tu equipo", },
+ "ELEGIDOS %u/%u", "LUCHAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "MEDALLA NUEVA!", "VOL %u", "CAJA %u/%u", "cambiar con %s: elige hueco", "CAJA", "TRAER", "solo con un huevo", "COMBATE LAN", "CREAR", "UNIRSE", "buscando...", "listo!", "version distinta", "crear o unirse", "rival: %u mons", "el rival se fue", "esperando al rival...", "OTRA VEZ", "HUIR", "de que region viene el huevo", "%s +%u", "ya no puede entrenar mas", "ELIGE TU REGION", "RETIRAR", "Retirarla ya?", "la siguiente evoluciona un dia mas tarde", "evoluciona un dia mas tarde",   "FALTA PACK", "SOLTAR", "se va para siempre", "AL EQUIPO", "no se unira a tu equipo", "se perdio la senal", "COMBATE SALVAJE", "Un %s salvaje!", 
+    "MINIJUEGOS", "PATRON", "BAYAS", "QUIEN ES", "RITMO", "LABERINTO", "VALLAS",
+    "FUE", "MIRA", "TU TURNO", "BIEN!", "UY!", "PUAJ", "QUIEN ES ESE POKEMON?",
+    "ES %s!", "PERFECTO", "BIEN", "FALLO", "COMBO x%u", "LLEGASTE!", "TOCA PARA SALTAR",
+    "PONLO COMODO Y RECTO", "Y TOCA EMPEZAR", "ARRASTRA PARA RODAR", "EMPEZAR", "INCLINALO A LA DERECHA", "solo hace falta una vez", "AJUSTAR OTRA VEZ",
+    "VOLVER", "GUARDAR", "GUARDADO!", "NO SE HA GUARDADO", "Huir del combate?", "SEGUIR LUCHANDO",
+    "PESCA", "PAREJAS", "SURF", "ROCAS", "LANZAR", "SLOTS", "DIGLETT",
+    "DESLIZA PARA GIRAR", "TOCA CUANDO SE HUNDA", "MANTEN PARA RECOGER", "MUY PRONTO!", "SE ESCAPO", "FROTA LA ROCA!", "LANZA LA BOLA", "CON CASCO NO!", "TOCA PARA GIRAR", "TOCA PARA PARAR",
+    // the visiting friend
+    "INVITAR", "A CASA", "DE VISITA", "Con %s", "JUGAR JUNTOS", "COMBATE AMISTOSO %u/%u", "COMBATE POR DIVERSION", "RIVALES", "CONOCIDOS", "COMPANEROS", "BUENOS AMIGOS", "MEJORES AMIGOS", "ENTRENO +%u", "%s viene de visita", "%s se va a casa", "%s quiere pelea!", "%s se rinde!", "AMISTAD %s", "Hoy ya no hay premio", "esta durmiendo", },
   // ---------------- EN ----------------
   {
     "Evolving!", "Yum yum!", "It likes it!", "It's hungry!", "Needs a bath!",
@@ -85,7 +94,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "You win!", "You lost...",
     "%s sends out %s", "Go, %s!", "GYMS", "BADGES %u/8", "TRAINER",
  "SPEED +%u", "tap: change avatar", "%u earned in all", "EASY", "HARD", "CHOSEN %u/%u", "FIGHT", "LOCKED", "POKEMON", "%s defeated!", "NEW BADGE!", "VOL %u", "BOX %u/%u", "swap with %s: pick a slot", "BOX", "BRING BACK", "only while an egg waits", "LAN BATTLE", "HOST", "JOIN", "searching...", "ready!", "different version", "host or join", "rival: %u mons", "the rival left", "waiting for the rival...", "AGAIN", "RUN", "where this egg comes from", "%s +%u", "trained as far as it can go", "CHOOSE A REGION", "RETIRE", "Retire it early?", "the next one evolves a day later", "evolves a day later",
-   "NEEDS PACK", "RELEASE", "gone for good", "TO PARTY", "it will not join your party", },
+   "NEEDS PACK", "RELEASE", "gone for good", "TO PARTY", "it will not join your party", "signal lost", "WILD BATTLE", "A wild %s appeared!", 
+    "MINI GAMES", "PATTERN", "BERRIES", "WHO'S IT", "RHYTHM", "MAZE", "HURDLES",
+    "STR", "WATCH", "YOUR TURN", "NICE!", "OOPS!", "YUCK", "WHO'S THAT POKEMON?",
+    "IT'S %s!", "PERFECT", "GOOD", "MISS", "COMBO x%u", "FOUND IT!", "TAP TO JUMP",
+    "HOLD IT LEVEL", "THEN TAP START", "DRAG TO ROLL THE BALL", "START", "TILT IT TO THE RIGHT", "you only do this once", "SET UP TILT AGAIN",
+    "BACK", "SAVE", "SAVED!", "NOT SAVED, TRY AGAIN", "Run from this battle?", "KEEP FIGHTING",
+    "FISHING", "PAIRS", "SURFING", "ROCKS", "TOSS", "SLOTS", "DIGLETT",
+    "SLIDE TO STEER", "TAP WHEN IT DIPS", "HOLD TO REEL IN", "TOO SOON!", "IT GOT AWAY", "RUB THE ROCK!", "FLICK IT UP", "NOT THE HATS!", "TAP TO SPIN", "TAP TO STOP",
+    // the visiting friend
+    "INVITE", "SEND HOME", "VISITING", "With %s", "PLAY TOGETHER", "TRAINING BATTLE %u/%u", "BATTLE, FOR FUN", "RIVALS", "NEW FRIENDS", "BUDDIES", "GOOD FRIENDS", "BEST FRIENDS", "TRAINING +%u", "%s came to visit", "%s is going home", "%s wants a battle!", "%s gives up!", "FRIENDSHIP %s", "No reward left today", "your Pokemon is asleep", },
   // ---------------- FR ----------------
   {
     "Il evolue!", "Miam miam!", "Il aime ca!", "Il a faim!", "Besoin d'un bain!",
@@ -124,7 +142,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALYSIE", "BRULURE", "POISON", "ENDORMI", "GELE", "CONFUSION",
     "Gagne!", "Perdu...",
     "%s envoie %s", "Vas-y, %s!", "ARENES", "BADGES %u/8", "DRESSEUR", "VITESSE +%u", "touche: changer d'avatar", "%u au total", "NORMAL", "DIFFICILE", "CHOISIS %u/%u", "COMBATTRE", "VERROUILLE", "POKEMON", "%s vaincu!", "NOUVEAU BADGE!", "VOL %u", "BOITE %u/%u", "echanger avec %s: choisis", "BOITE", "RAMENER", "seulement avec un oeuf", "COMBAT LAN", "CREER", "REJOINDRE", "recherche...", "pret!", "version differente", "creer ou rejoindre", "rival: %u mons", "le rival est parti", "en attente du rival...", "ENCORE", "FUIR", "d ou vient cet oeuf", "%s +%u", "ne peut plus progresser", "CHOISIS TA REGION", "RETIRER", "Retirer maintenant?", "le suivant evolue un jour plus tard", "evolue un jour plus tard",
-   "PACK REQUIS", "RELACHER", "parti pour de bon", "A L EQUIPE", "ne rejoindra pas l equipe", },
+   "PACK REQUIS", "RELACHER", "parti pour de bon", "A L EQUIPE", "ne rejoindra pas l equipe", "signal perdu", "COMBAT SAUVAGE", "Un %s sauvage!", 
+    "MINI-JEUX", "MEMOIRE", "BAIES", "C'EST QUI", "RYTHME", "DEDALE", "HAIES",
+    "FOR", "REGARDE", "A TOI!", "BRAVO!", "OUPS!", "BEURK", "QUI EST CE POKEMON?",
+    "C'EST %s!", "PARFAIT", "BIEN", "RATE", "COMBO x%u", "TROUVE!", "TOUCHE POUR SAUTER",
+    "TIENS-LE A PLAT", "PUIS TOUCHE DEBUT", "GLISSE POUR ROULER", "DEBUT", "PENCHE-LE A DROITE", "une seule fois suffit", "REGLER A NOUVEAU",
+    "RETOUR", "SAUVEGARDER", "SAUVEGARDE OK!", "ECHEC, REESSAIE", "Fuir ce combat?", "CONTINUER",
+    "PECHE", "PAIRES", "SURF", "ROCHES", "LANCER", "SLOTS", "DIGLETT",
+    "GLISSE POUR VIRER", "TOUCHE QUAND CA PLONGE", "MAINTIENS POUR TIRER", "TROP TOT!", "IL A FUI", "FROTTE LA ROCHE!", "LANCE LA BALL", "PAS LES CASQUES!", "TOUCHE: LANCER", "TOUCHE: ARRETER",
+    // the visiting friend
+    "INVITER", "RENVOYER", "EN VISITE", "Avec %s", "JOUER ENSEMBLE", "COMBAT AMICAL %u/%u", "COMBAT POUR RIRE", "RIVAUX", "NOUVEAUX AMIS", "COPAINS", "BONS AMIS", "MEILLEURS AMIS", "ENTRAINEMENT +%u", "%s vient te voir", "%s rentre chez lui", "%s veut se battre!", "%s abandonne!", "AMITIE %s", "Plus de prix ce jour", "ton Pokemon dort", },
   // ---------------- DE ----------------
   {
     "Entwickelt sich!", "Mampf mampf!", "Gefaellt ihm!", "Hat Hunger!", "Braucht ein Bad!",
@@ -163,7 +190,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALYSE", "VERBRANNT", "VERGIFTET", "SCHLAEFT", "GEFROREN", "VERWIRRT",
     "Gewonnen!", "Verloren...",
     "%s schickt %s", "Los, %s!", "ARENEN", "ORDEN %u/8", "TRAINER", "TEMPO +%u", "tippen: Avatar wechseln", "%u insgesamt", "NORMAL", "SCHWER", "GEWAEHLT %u/%u", "KAEMPFEN", "GESPERRT", "POKEMON", "%s besiegt!", "NEUER ORDEN!", "LAUT %u", "BOX %u/%u", "mit %s tauschen: waehle", "BOX", "ZURUECK", "nur mit einem Ei", "LAN KAMPF", "HOSTEN", "BEITRETEN", "suche...", "bereit!", "andere Version", "hosten oder beitreten", "Gegner: %u", "der Gegner ist weg", "warte auf den Gegner...", "NOCHMAL", "FLUCHT", "woher dieses Ei kommt", "%s +%u", "kann nicht weiter trainieren", "WAEHLE DEINE REGION", "VERABSCHIEDEN", "Jetzt verabschieden?", "das naechste entwickelt sich einen Tag spaeter", "entwickelt sich einen Tag spaeter",
-   "PACK FEHLT", "FREILASSEN", "fuer immer weg", "INS TEAM", "kommt nicht ins team", },
+   "PACK FEHLT", "FREILASSEN", "fuer immer weg", "INS TEAM", "kommt nicht ins team", "Signal verloren", "WILDER KAMPF", "Ein wildes %s!", 
+    "MINISPIELE", "MUSTER", "BEEREN", "WER IST'S", "RHYTHMUS", "LABYRINTH", "HUERDEN",
+    "STK", "SCHAU ZU", "DU BIST", "SUPER!", "HOPPLA!", "IGITT", "WER IST DAS POKEMON?",
+    "ES IST %s!", "PERFEKT", "GUT", "DANEBEN", "COMBO x%u", "GEFUNDEN!", "TIPPEN = SPRINGEN",
+    "HALTE ES GERADE", "DANN TIPPE START", "ZIEHEN ZUM ROLLEN", "START", "NACH RECHTS KIPPEN", "nur einmal noetig", "NEU EINSTELLEN",
+    "ZURUECK", "SPEICHERN", "GESPEICHERT!", "FEHLER, NOCHMAL", "Aus dem Kampf fliehen?", "WEITERKAEMPFEN",
+    "ANGELN", "PAARE", "SURFEN", "FELSEN", "WERFEN", "SLOTS", "DIGLETT",
+    "WISCHEN ZUM LENKEN", "TIPPEN WENN ER SINKT", "HALTEN ZUM EINHOLEN", "ZU FRUEH!", "ENTWISCHT", "REIB DEN FELS!", "WIRF DEN BALL", "NICHT DIE HELME!", "TIPPEN: DREHEN", "TIPPEN: STOPP",
+    // the visiting friend
+    "EINLADEN", "HEIMSCHICKEN", "ZU BESUCH", "Mit %s", "ZUSAMMEN SPIELEN", "TRAININGSKAMPF %u/%u", "KAMPF ZUM SPASS", "RIVALEN", "NEUE FREUNDE", "KUMPEL", "GUTE FREUNDE", "BESTE FREUNDE", "TRAINING +%u", "%s ist zu Besuch", "%s geht nach Hause", "%s will kaempfen!", "%s gibt auf!", "FREUNDSCHAFT %s", "Heute kein Preis mehr", "dein Pokemon schlaeft", },
   // ---------------- IT ----------------
   {
     "Si evolve!", "Gnam gnam!", "Gli piace!", "Ha fame!", "Vuole un bagno!",
@@ -202,7 +238,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISI", "SCOTTATURA", "VELENO", "ADDORMENTATO", "CONGELATO", "CONFUSIONE",
     "Hai vinto!", "Hai perso...",
     "%s manda %s", "Vai, %s!", "PALESTRE", "MEDAGLIE %u/8", "ALLENATORE", "VELOCITA +%u", "tocca: cambia avatar", "%u in totale", "NORMALE", "DIFFICILE", "SCELTI %u/%u", "LOTTA", "BLOCCATO", "POKEMON", "%s sconfitto!", "NUOVA MEDAGLIA!", "VOL %u", "BOX %u/%u", "scambia con %s: scegli", "BOX", "RIPORTA", "solo con un uovo", "LOTTA LAN", "CREA", "ENTRA", "ricerca...", "pronto!", "versione diversa", "crea o entra", "rivale: %u mons", "il rivale se n' e andato", "in attesa del rivale...", "ANCORA", "FUGGI", "da quale regione viene l uovo", "%s +%u", "non puo allenarsi oltre", "SCEGLI LA REGIONE", "RITIRARE", "Ritirarla adesso?", "il prossimo evolve un giorno dopo", "evolve un giorno dopo",
-   "MANCA PACK", "LIBERA", "via per sempre", "AL GRUPPO", "non entrera nel gruppo", },
+   "MANCA PACK", "LIBERA", "via per sempre", "AL GRUPPO", "non entrera nel gruppo", "segnale perso", "LOTTA SELVATICA", "Un %s selvatico!", 
+    "MINIGIOCHI", "SEQUENZA", "BACCHE", "CHI E'?", "RITMO", "LABIRINTO", "OSTACOLI",
+    "FOR", "GUARDA", "ORA TU!", "BRAVO!", "OPS!", "BLEAH", "CHI E' QUEL POKEMON?",
+    "E' %s!", "PERFETTO", "BENE", "MANCATO", "COMBO x%u", "TROVATO!", "TOCCA PER SALTARE",
+    "TIENILO IN PIANO", "POI TOCCA VIA", "TRASCINA LA PALLA", "VIA", "INCLINALO A DESTRA", "basta una volta sola", "REGOLA DI NUOVO",
+    "INDIETRO", "SALVA", "SALVATO!", "ERRORE, RIPROVA", "Fuggire dalla lotta?", "CONTINUA",
+    "PESCA", "COPPIE", "SURF", "ROCCE", "LANCIO", "SLOTS", "DIGLETT",
+    "SCORRI PER GUIDARE", "TOCCA QUANDO AFFONDA", "TIENI PER TIRARE", "TROPPO PRESTO", "E' SCAPPATO", "STROFINA!", "LANCIA LA BALL", "NON I CASCHI!", "TOCCA PER GIRARE", "TOCCA PER FERMARE",
+    // the visiting friend
+    "INVITA", "A CASA", "IN VISITA", "Con %s", "GIOCATE INSIEME", "LOTTA AMICHEVOLE %u/%u", "LOTTA PER GIOCO", "RIVALI", "NUOVI AMICI", "COMPAGNI", "BUONI AMICI", "MIGLIORI AMICI", "ALLENAMENTO +%u", "%s viene a trovarti", "%s torna a casa", "%s vuole lottare!", "%s si arrende!", "AMICIZIA %s", "Oggi niente premi", "il tuo Pokemon dorme", },
   // ---------------- PT ----------------
   {
     "Evoluindo!", "Nham nham!", "Ele gosta!", "Esta com fome!", "Precisa de banho!",
@@ -241,7 +286,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISIA", "QUEIMADURA", "VENENO", "A DORMIR", "CONGELADO", "CONFUSAO",
     "Ganhaste!", "Perdeste...",
     "%s envia %s", "Vai, %s!", "GINASIOS", "MEDALHAS %u/8", "TREINADOR", "VELOCIDADE +%u", "toca: mudar avatar", "%u no total", "NORMAL", "DIFICIL", "ESCOLHIDOS %u/%u", "LUTAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "NOVA MEDALHA!", "VOL %u", "CAIXA %u/%u", "trocar com %s: escolhe", "CAIXA", "TRAZER", "so com um ovo", "COMBATE LAN", "CRIAR", "ENTRAR", "a procurar...", "pronto!", "versao diferente", "criar ou entrar", "rival: %u mons", "o rival saiu", "a esperar pelo rival...", "OUTRA VEZ", "FUGIR", "de que regiao vem o ovo", "%s +%u", "ja nao pode treinar mais", "ESCOLHE A REGIAO", "REFORMAR", "Reformar agora?", "o proximo evolui um dia depois", "evolui um dia depois",
-   "FALTA PACK", "SOLTAR", "vai para sempre", "A EQUIPA", "nao entrara na equipa", },
+   "FALTA PACK", "SOLTAR", "vai para sempre", "A EQUIPA", "nao entrara na equipa", "sinal perdido", "LUTA SELVAGEM", "Um %s selvagem!", 
+    "MINIJOGOS", "PADRAO", "BAGAS", "QUEM E?", "RITMO", "LABIRINTO", "BARREIRAS",
+    "FOR", "OBSERVA", "TUA VEZ", "BOA!", "UPS!", "BLHEC", "QUEM E ESTE POKEMON?",
+    "E %s!", "PERFEITO", "BOM", "FALHOU", "COMBO x%u", "CHEGASTE!", "TOCA PARA SALTAR",
+    "SEGURA-O DIREITO", "E TOCA EM INICIO", "ARRASTA PARA ROLAR", "INICIO", "INCLINA PARA A DIREITA", "so e preciso uma vez", "AJUSTAR DE NOVO",
+    "VOLTAR", "SALVAR", "SALVO!", "ERRO, TENTA DE NOVO", "Fugir do combate?", "CONTINUAR",
+    "PESCA", "PARES", "SURF", "ROCHAS", "LANCAR", "SLOTS", "DIGLETT",
+    "DESLIZE PARA GUIAR", "TOQUE QUANDO AFUNDAR", "SEGURE PARA PUXAR", "CEDO DEMAIS!", "ESCAPOU", "ESFREGUE!", "LANCE A BOLA", "COM CAPACETE NAO!", "TOQUE PARA GIRAR", "TOQUE PARA PARAR",
+    // the visiting friend
+    "CONVIDAR", "PARA CASA", "DE VISITA", "Com %s", "BRINCAR JUNTOS", "BATALHA AMIGA %u/%u", "BATALHA POR DIVERSAO", "RIVAIS", "NOVOS AMIGOS", "COLEGAS", "BONS AMIGOS", "MELHORES AMIGOS", "TREINO +%u", "%s veio visitar", "%s vai para casa", "%s quer lutar!", "%s desiste!", "AMIZADE %s", "Hoje nao ha premio", "seu Pokemon dorme", },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].

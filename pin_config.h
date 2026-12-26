@@ -37,3 +37,7 @@
 #define SDMMC_CMD 1
 #define SDMMC_DATA 3
 #define SDMMC_CS 41
+
+// The two side buttons. PWR is read through the AXP2101, not a pin; BOOT is the
+// chip's own strapping pin and reads LOW while pressed.
+#define BOOT_BTN 0

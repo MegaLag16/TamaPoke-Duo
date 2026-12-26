@@ -9,6 +9,7 @@
 //
 // It drives the same GbSynth the firmware uses, so what comes out of the
 // speaker should be what comes out of this file.
+#include "../../audioseq.h"
 #include "../../gbsynth.h"
 #include "../../music.h"
 #include <cstdio>
@@ -82,34 +83,48 @@ int wavMain(const char *path, const char *demo) {
       syn.note(1, gbNote(bass[i] - 12), 2, 9, 0, 0, 260);
       run(syn, out, 270);
     }
+  } else if (d == "fight") {
+    // What the board plays: a fight with its effects, then the victory tune.
+    static const struct { uint32_t ms; uint8_t id; } CUES[] = {
+      {3000, SFX_TAP}, {3600, SFX_TAP}, {3700, SFX_HIT}, {4300, SFX_BEAM}, {6500, SFX_TAP},
+      {7100, SFX_TAP}, {7200, SFX_SUPER}, {7800, SFX_STATUS}, {10000, SFX_TAP},
+      {10600, SFX_TAP}, {10700, SFX_HIT}, {13500, SFX_FAINT},
+    };
+    AudioSeq seq;
+    const size_t total = 21 * GB_RATE, over = 14 * GB_RATE;
+    size_t c = 0;
+    while (out.size() < total) {
+      size_t at = out.size();
+      seq.music(at < over ? MUS_BATTLE : MUS_VICTORY);
+      if (c < sizeof(CUES) / sizeof(CUES[0]) && !seq.effectBusy() &&
+          at >= (size_t)CUES[c].ms * GB_RATE / 1000)
+        seq.effect(CUES[c++].id);
+      out.resize(at + 256);
+      seq.render(out.data() + at, 256, 8);
+    }
   } else if (d == "gym" || d == "trainer" || d == "wild" || d == "win") {
-    // A REAL battle theme, both pulse channels, exactly as the data says.
-    int t = (d == "gym") ? 0 : (d == "trainer") ? 1 : (d == "wild") ? 2 : 3;
-    const MusicTrack &m = MUSIC_TBL[t];
-    printf("playing %s (%u + %u events)\n", m.name, m.n1, m.n2);
-    uint32_t at1 = 0, at2 = 0;      // ms consumed on each channel
-    uint16_t i1 = 0, i2 = 0;
-    uint32_t clock = 0;
-    const uint32_t LIMIT = 30000;   // 30 s is plenty to judge it
-    while (clock < LIMIT && (i1 < m.n1 || i2 < m.n2)) {
-      if (i1 < m.n1 && clock >= at1) {
-        const MusicNote &n = m.ch1[i1];
-        if (n.freq) syn.note(0, n.freq, n.duty, n.vol, n.envDir, n.envPeriod, n.ms);
-        else syn.silence(0);
-        at1 += n.ms; i1++;
+    // A REAL battle theme, exactly as the data says.
+    int k = (d == "gym") ? 0 : (d == "trainer") ? 1 : (d == "wild") ? 2 : 3;
+    const MusicTrack &m = MUSIC_TBL[k];
+    printf("playing %s\n", m.name);
+    uint32_t left[3] = {0, 0, 0};
+    uint16_t at[3] = {0, 0, 0};
+    for (uint32_t clock = 0; clock < 30000; ) {      // 30 s is plenty to judge it
+      uint32_t step = 0;
+      for (int c = 0; c < 3; c++) {
+        if (!left[c] && at[c] < m.count[c]) {
+          const MusicNote &n = m.notes[c][at[c]++];
+          left[c] = n.ms;
+          if (!n.freq) syn.silence(c == 2 ? 3 : c);
+          else if (c == 2) syn.wave(n.freq, n.duty, n.vol, n.ms);
+          else syn.note(c, n.freq, n.duty, n.vol, n.envDir, n.envPeriod, n.ms);
+        }
+        if (left[c] && (!step || left[c] < step)) step = left[c];
       }
-      if (i2 < m.n2 && clock >= at2) {
-        const MusicNote &n = m.ch2[i2];
-        if (n.freq) syn.note(1, n.freq, n.duty, n.vol, n.envDir, n.envPeriod, n.ms);
-        else syn.silence(1);
-        at2 += n.ms; i2++;
-      }
-      uint32_t next = LIMIT;
-      if (i1 < m.n1 && at1 < next) next = at1;
-      if (i2 < m.n2 && at2 < next) next = at2;
-      if (next <= clock) next = clock + 5;
-      run(syn, out, next - clock);
-      clock = next;
+      if (!step) break;
+      run(syn, out, step);
+      for (uint32_t &l : left) if (l) l -= step;
+      clock += step;
     }
   } else {
     // the tour: everything at once, in the order it was built
