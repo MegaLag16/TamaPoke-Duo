@@ -12,8 +12,8 @@ and this repository builds on them.
 TamaPoke Duo starts from [DylanPDao/TamaPoke](https://github.com/DylanPDao/TamaPoke),
 a fork that added the move-based battle system, the gym ladders, the party and
 box, the peer-to-peer link, the save backup, the Game Boy synth and the expansion
-to 809 species. The sprite packs offered by the installer are served from that
-project's site.
+to 809 species. The sprite packs offered by the installer were made by that
+project, and copies are included in `docs/`.
 
 ## Added in TamaPoke Duo
 

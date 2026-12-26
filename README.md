@@ -355,10 +355,11 @@ GitHub, rename `TamaPoke-Duo-main` first.
 To try the page on your own computer, run `python3 -m http.server 8000` in `docs` and open
 `http://localhost:8000`.
 
-**Sprite packs.** The page first looks for `sprites-kanto.pak` and the others in `docs/`.
-They are not in this repository, so it downloads them from
-[DylanPDao's site](https://dylanpdao.github.io/TamaPoke/web/). Put your own copies in `docs/`
-if you want the page to stand on its own.
+**Sprite packs.** The seven `sprites-….pak` files, one per region, are in `docs/`, and the
+install page loads them from there. They come to about 240 MB, so cloning takes a while.
+If one is missing, the page falls back to
+[DylanPDao's site](https://dylanpdao.github.io/TamaPoke/web/). The packs were made for that
+version of TamaPoke from PMD SpriteCollab artwork, for non-commercial use only.
 
 ### Emulator and tests
 
@@ -408,7 +409,7 @@ At 115200 baud. The most useful commands:
 | `visit` | drawing the visiting friend |
 | `display`, `uitouch.h` | the panel and touch |
 | `audio`, `audioseq`, `gbsynth`, `music.h` | sound |
-| `docs/` | the install page and the pictures on this page |
+| `docs/` | the install page, the firmware and sprite packs it installs, and the pictures on this page |
 | `tools/` | art, data and build scripts |
 | `CLAUDE.md` | detailed development notes |
 
