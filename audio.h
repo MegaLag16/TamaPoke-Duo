@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 // Efectos de sonido del juego (cola, no bloqueante). El orden coincide con la
@@ -42,4 +43,10 @@ void audioBegin();          // init ES8311 + I2S + amplificador + tarea de audio
 void sfxPlay(uint8_t id);   // encola un efecto (no bloquea el loop)
 void audioSetEnabled(bool on);
 bool audioEnabled();
+void audioQuiet(bool on);   // no music while the screen is off; effects still sound
+bool audioBusy();           // sound is still leaving the speaker
+// For the microphones (micin.cpp), which share the I2S port with the speaker.
+void audioHush(bool on);    // keeps the game silent for as long as it is listening
+bool audioEcho();           // the speaker is making a sound, or was a moment ago
+bool audioMicRead(int16_t *stereo, size_t frames);   // waits for them; false: none came
 uint32_t audioGaps();       // times the speaker ran out of samples (HEALTH)

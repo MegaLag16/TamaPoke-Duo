@@ -34,6 +34,17 @@ struct PartyMon {
   uint8_t moves[MOVE_SLOTS] = { 0, 0, 0, 0 };
 
   bool empty() const { return dex < 1; }
+
+  // The training stars ride in the top half of `medals`, which has never been
+  // used (there are eight medals). A field of their own would change the size of
+  // the record, and the party and box of an existing save are read by that size.
+  uint8_t starsOf(uint8_t st) const {
+    static const uint8_t DIV[3] = { 1, 6, 36 };
+    return st < 3 ? (medals >> 8) / DIV[st] % 6 : 0;
+  }
+  void setMedals(uint16_t med, const uint8_t stars[3]) {
+    medals = (med & 0xFF) | (uint16_t)(stars[0] + 6 * stars[1] + 36 * stars[2]) << 8;
+  }
 };
 
 class Party {

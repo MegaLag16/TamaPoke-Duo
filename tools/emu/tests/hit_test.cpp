@@ -37,6 +37,7 @@ int uiSleepButton(int *cx, int *cy);
 void uiEggPillRect(int *x, int *y, int *w, int *h, bool hitArea);
 bool uiButtonDisabled(int i);
 void uiButtonAt(int i, int *cx, int *cy, int *half);
+bool monInviteBtn(int16_t x, int16_t y);
 bool monSheetBtn(int16_t x, int16_t y, bool left);
 void uiConfirmRects(int *b1Top, int *b1Bot, int *b2Top, int *b2Bot);
 #include "badges.h"
@@ -301,7 +302,8 @@ int main(){
     // at, and exactly where every build up to v3.5 drew BRING BACK as a single
     // full-width button. It was reported as "the bring back button is not
     // working": the taps were landing between the two.
-    ck(monSheetBtn(233, (lT + lB) / 2, true),
+    // With a pet alive there are three, and INVITE keeps the centre it always had.
+    ck(monSheetBtn(233, (lT + lB) / 2, true) || monInviteBtn(233, (lT + lB) / 2),
        "the panel CENTRE lands on the primary button, not in the gap");
     ck(!monSheetBtn(233, (lT + lB) / 2, false),
        "and never on the destructive one");

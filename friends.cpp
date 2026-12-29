@@ -3,6 +3,7 @@
 #include <string.h>
 #include "dex.h"
 #include "pet.h"
+#include "save.h"
 
 Friends friends;
 
@@ -50,6 +51,7 @@ void Friends::begin() {
 bool Friends::save() {
   if (!opened) return false;
   dirty = false;
+  SaveTxn txn;
   Preferences p;
   if (!p.begin("tamapoke", false)) return false;
   bool ok = p.putBytes("frnd", &s, sizeof(s)) == sizeof(s);
@@ -104,12 +106,13 @@ void Friends::minute(Pet &p) {
   mins++;
   bool bad = p.fullness < 30 || p.hygiene < 30;
 
-  // The pet's own minute has just taken 1 off (3 or 5 when it is hungry or dirty).
-  if (!bad && p.joy + 1 < FR_JOY_TOP && s.joy < FR_JOY_DAY) {
-    p.joy += 2;
+  // The pet's own minute has just taken p.joyLost off; most minutes that is nothing.
+  if (!bad && p.joy + p.joyLost < FR_JOY_TOP && s.joy < FR_JOY_DAY) {
+    p.joy += p.joyLost + 1;
     s.joy++;
-  } else if (mins % 2 && p.joy < 100) {
-    p.joy++;
+  } else {
+    for (lost += p.joyLost; lost >= 2; lost -= 2)     // half of it back
+      if (p.joy < 100) p.joy++;
   }
 
   uint8_t &b = s.bond[s.visit], &t = s.today[s.visit];
@@ -186,6 +189,7 @@ DuelPrize Friends::settle(Pet &p, bool grudge, bool won) {
     if (r.gain) r.stat = (int8_t)which;
   }
   dirty = true;
+  if (!grudge) p.did(ME_SPAR);
   p.saveSoon();
   return r;
 }
@@ -208,6 +212,13 @@ void Friends::swapped(int a, int b) {
   for (int i : { a, b }) s.dex[i] = at(i) ? at(i)->dex : 0;
   if (s.visit == a) s.visit = (int8_t)b;
   else if (s.visit == b) s.visit = (int8_t)a;
+  save();
+}
+
+void Friends::traded(int slot) {
+  if (!opened || slot < 0 || slot >= FR_SLOTS) return;
+  s.dex[slot] = at(slot) ? at(slot)->dex : 0;
+  mins = 0;
   save();
 }
 

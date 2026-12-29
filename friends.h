@@ -66,6 +66,7 @@ public:
   PartyMon *guest() const { return at(s.visit); }
   bool out() const { return s.visit >= 0; }
 
+  void shiftDays(int32_t days) { if (s.day) { s.day += days; dirty = true; } }
   void newDay(uint32_t day);                 // starts the daily counters over
   bool invite(const Pet &p, int slot);
   void home();
@@ -86,10 +87,14 @@ public:
   // The party keeps these in step
   void cleared(int slot);                    // somebody else, or nobody, is there now
   void swapped(int a, int b);
+  // The pet and whoever was in this slot have changed places. What they had is
+  // between the two of them, so it stays, and so does a visit.
+  void traded(int slot);
 
 private:
   bool opened = false, dirty = false;
   uint8_t mins = 0;                          // of this visit, for "every other"
+  uint8_t lost = 0;                          // joy lost and not yet half given back
 };
 extern Friends friends;
 

@@ -10,6 +10,7 @@ static SensorPCF85063 rtc;
 static XPowersPMU pmu;
 static bool rtcOk = false;
 static bool pmuOk = false;
+static bool pwrWasHeld = false;
 
 bool rtcBegin() {
   I2cGuard bus;
@@ -18,20 +19,45 @@ bool rtcBegin() {
   return rtcOk;
 }
 
-uint32_t rtcEpoch() {
+// Straight from the registers, because the library hides both what matters here: a
+// read that failed gives whatever was in memory, and the chip's own flag for "I
+// stopped since you set me" is masked off.
+#define RTC_ADDR 0x51
+#define RTC_SECONDS 0x04
+static bool rtcRegs(uint8_t r[7]) {
+  Wire.beginTransmission(RTC_ADDR);
+  Wire.write(RTC_SECONDS);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom(RTC_ADDR, 7) != 7) return false;
+  for (int i = 0; i < 7; i++) r[i] = Wire.read();
+  return true;
+}
+
+RtcState rtcRead(uint32_t *e) {
   I2cGuard bus;
-  if (!rtcOk) return 0;
-  RTC_DateTime t = rtc.getDateTime();
-  if (t.getYear() < 2025 || t.getYear() > 2120) return 0;  // sin hora valida
-  struct tm tmv = {};
-  tmv.tm_year = t.getYear() - 1900;
-  tmv.tm_mon = t.getMonth() - 1;
-  tmv.tm_mday = t.getDay();
-  tmv.tm_hour = t.getHour();
-  tmv.tm_min = t.getMinute();
-  tmv.tm_sec = t.getSecond();
-  time_t e = mktime(&tmv);  // TZ por defecto = UTC, consistente con gmtime_r
-  return e > 0 ? (uint32_t)e : 0;
+  uint8_t r[7];
+  if (!rtcOk || !rtcRegs(r)) return RTC_GONE;
+  if (r[0] & 0x80) return RTC_STOPPED;
+  auto bcd = [](uint8_t v) { return (v >> 4) * 10 + (v & 15); };
+  struct tm t = {};
+  t.tm_sec = bcd(r[0] & 0x7F);
+  t.tm_min = bcd(r[1] & 0x7F);
+  t.tm_hour = bcd(r[2] & 0x3F);
+  t.tm_mday = bcd(r[3] & 0x3F);
+  t.tm_mon = bcd(r[5] & 0x1F) - 1;
+  t.tm_year = bcd(r[6]) + 100;
+  if (t.tm_sec > 59 || t.tm_min > 59 || t.tm_hour > 23 || t.tm_mday < 1 || t.tm_mday > 31 ||
+      t.tm_mon < 0 || t.tm_mon > 11 || t.tm_year > 199) return RTC_GONE;
+  if (t.tm_year < 125) return RTC_STOPPED;       // it starts from 2000 by itself
+  time_t s = mktime(&t);   // TZ por defecto = UTC, consistente con gmtime_r
+  if (s <= 0) return RTC_GONE;
+  *e = (uint32_t)s;
+  return RTC_RUNNING;
+}
+
+uint32_t rtcEpoch() {
+  uint32_t e = 0;
+  return rtcRead(&e) == RTC_RUNNING ? e : 0;
 }
 
 void rtcSetEpoch(uint32_t e) {
@@ -90,7 +116,8 @@ void pwrSetup() {
   if (!pmuOk) return;
   pmu.setPowerKeyPressOffTime(XPOWERS_POWEROFF_4S);
   pmu.disableIRQ(XPOWERS_AXP2101_ALL_IRQ);
-  pmu.enableIRQ(XPOWERS_AXP2101_PKEY_SHORT_IRQ);
+  pmu.setIrqLevelTime(XPOWERS_AXP2101_IRQ_TIME_1S5);
+  pmu.enableIRQ(XPOWERS_AXP2101_PKEY_SHORT_IRQ | XPOWERS_AXP2101_PKEY_LONG_IRQ);
   pmu.clearIrqStatus();
 }
 
@@ -99,6 +126,14 @@ bool pwrShortPressed() {
   if (!pmuOk) return false;
   pmu.getIrqStatus();
   bool hit = pmu.isPekeyShortPressIrq();
-  if (hit) pmu.clearIrqStatus();
+  bool held = pmu.isPekeyLongPressIrq();
+  if (held) pwrWasHeld = true;
+  if (hit || held) pmu.clearIrqStatus();
   return hit;
+}
+
+bool pwrHeld() {
+  bool h = pwrWasHeld;
+  pwrWasHeld = false;
+  return h;
 }

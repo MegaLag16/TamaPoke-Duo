@@ -38,12 +38,20 @@
 #include "i18n.h"
 #include "audio.h"
 #include "minigames.h"
+#include "mic.h"
 #include "friends.h"
 #include "visit.h"
+#include "save.h"
+#include "backup.h"
+#include "walk.h"
+#include "power.h"
+#include "tilt.h"
+#include "lives.h"
+#include "missions.h"
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "1.0"
+#define FW_VERSION "1.1"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3,
@@ -74,6 +82,8 @@ struct {
   uint32_t until = 0;   // fin del estado actual
   float x = 233, targetX = 233;
 } beh;
+extern bool callOn;
+static int callZoom = 0;     // it has come right up to the glass
 #define PET_GROUND 304  // linea de suelo de la mascota
 PmdMon galleryPmd;  // sprite grande de la vista detalle de la galeria (PMD/TPK2, legal)
 
@@ -103,6 +113,7 @@ int galleryPage = 0;        // GAL_PAGES paginas de GAL_PER_PAGE
 int16_t galleryDetail = 0;  // dex en vista detalle, 0 = rejilla
 
 bool screenOff = false;       // pulsacion corta del boton PWR
+bool screenDark = false;      // ...and the board acting on it: see powerLoop()
 bool cardOpen = false;        // ficha del bicho (deslizar vertical)
 bool kbOpen = false;
 enum : uint8_t { KB_PET = 0, KB_TRAINER };
@@ -147,6 +158,9 @@ uint32_t saveShownAt = 0;
 bool partyOpen = false;
 bool partyPick = false;
 uint8_t partyDetail = 0;   // 0 = the grid, else slot + 1
+bool missionsOpen = false; // the daily missions page
+char bannerLine[2][40];    // two lines over the main screen: a swap, a mission done
+uint32_t bannerUntil = 0;
 // The box, reached from the party screen. `boxSwapFrom` is the party slot
 // waiting for something to trade with, 0 when nothing is pending.
 bool boxOpen = false;
@@ -169,6 +183,11 @@ char partyBannerName[14] = "";
 #define PARTY_GRID_X 78
 #define PARTY_GRID_Y 88
 
+uint8_t newGameAsk = 0;      // NEW GAME in SETTINGS: 1 the first question, 2 the second
+uint32_t newGameUntil = 0;
+bool clockAskShown = false;   // the clock screen was opened to ask that
+bool clockAsk = false;        // the clock lost its time: ask, once
+BackupInfo restoreOffer;      // a copy on the card, and a board with no game on it
 bool clockOpen = false;       // pantalla de ajuste de hora (deslizar abajo)
 int clockH = 12, clockM = 0;  // hora en edicion
 
@@ -199,6 +218,7 @@ uint32_t sackUntil = 0, sackOverUntil = 0;
 uint16_t sackHits = 0;
 float sackShake = 0;
 uint8_t sackGain = 0;
+uint8_t ballGain = 0;
 bool sackNewHi = false;
 
 // training submenu (the 5th icon): routes to the trainer for each stat.
@@ -232,7 +252,7 @@ enum : uint8_t {
   SCR_STARTER = 0, SCR_REGION, SCR_GALLERY, SCR_DEXPICK, SCR_MOVEPICK, SCR_BOX,
   SCR_PARTY, SCR_KEYBOARD, SCR_CARD, SCR_PLAYER, SCR_CLOCK, SCR_GYM, SCR_GYMPICK,
   SCR_LAN, SCR_PICK, SCR_BATTLE, SCR_WIN, SCR_LEARN, SCR_TRAIN, SCR_MENU,
-  SCR_GAME, SCR_MAIN, SCR_MINIPICK, SCR_MINI, SCR_COUNT
+  SCR_GAME, SCR_MAIN, SCR_MINIPICK, SCR_MINI, SCR_MISSIONS, SCR_COUNT
 };
 extern const char *const SCREEN_NAME[SCR_COUNT];   // const is internal linkage in C++
 
@@ -243,12 +263,25 @@ extern const char *const SCREEN_NAME[SCR_COUNT];   // const is internal linkage 
 // builds; only arduino-cli is.
 void bootReport();
 uint8_t uiCurrentScreen();
+void clockBegin();
+void clockAsking(bool on);
+void openClock();
+void closeClock();
+void restoreOfferTap(int16_t x, int16_t y);
+void missionLoop();
+bool missionBtnHit(int16_t x, int16_t y);
+void drawMissionButton();
+void renderMissions();
+void drawTwoLineBanner();
+void drawFarewellDialog(const char *q);
 bool mainQuiet();
 bool inviteOffered();
 bool monInviteBtn(int16_t x, int16_t y);
 static bool visitingSlot(int slot);
 static void sheetInvite(int slot);
 bool startWildBattle();
+void setScreen(bool off);
+void powerLoop(uint32_t now);
 void bootIsr();
 void handleVolumeButton(uint32_t now);
 // Declared here because renderMonSheet() and the sheet's tap handlers use both
@@ -264,7 +297,7 @@ const char *const SCREEN_NAME[SCR_COUNT] = {
   "starter", "region", "gallery", "dexpick", "movepick", "box",
   "party", "keyboard", "card", "player", "clock", "gym", "gympick",
   "lan", "pick", "battle", "win", "learn", "train", "menu",
-  "minigame", "main", "minipick", "mini"
+  "minigame", "main", "minipick", "mini", "missions"
 };
 
 // Badge art for a region, or nullptr when that region has none yet.
@@ -419,7 +452,7 @@ uint8_t btlMyAct = 0;        // host: our own action, latched until theirs lands
 #define PDET_L_X 70
 #define PDET_L_W 180
 #define PDET_R_X 266
-#define PDET_T_W 96       // box sheet with a pet alive: TO PARTY...
+#define PDET_T_W 96       // with a pet alive: SWAP, or TO PARTY in the box...
 #define PDET_I_X 172      // ...and INVITE share the left button's place
 #define PDET_I_W 88
 bool inviteFailed = false;   // its sprite would not load; said on the sheet
@@ -654,8 +687,15 @@ uint8_t starterCountShown(uint8_t region) {
 // First boot runs region -> starter. This is NOT persisted: a reset between the
 // two lands back on the region, which is the harmless direction to fail in --
 // nothing has been chosen yet, and pet.setRegion() is idempotent.
-static bool starterRegionDone = false;
+bool starterRegionDone = false;
 #define STARTER_ROW_Y 110
+#define STARTER_BACK_X 163           // back to the region screen
+#define STARTER_BACK_Y 380
+#define STARTER_BACK_W 140
+#define STARTER_BACK_H 46
+#define FEED_CELL 66                 // the food tray: three berries, candy, drink
+#define FEED_W (FEED_CELL * 5)
+#define FEED_X ((466 - FEED_W) / 2)
 #define STARTER_ROW_H 70
 #define STARTER_ROW_GAP 8
 // boton-CTA de evolucion (centrado, mitad de pantalla)
@@ -701,7 +741,17 @@ void setup() {
   Serial.setTxTimeoutMs(0);
   Serial.printf("TamaPoke Duo fw v%s\n", FW_VERSION);
   bootReport();   // why the last run ended, and what it was doing
+  // Before anything reads the save: finish or undo what a power cut left half done
+  static const char *const SAVE_BOOT[] = { "no spare save yet", "ok",
+    "cut short, back to the one before", "was gone, brought back", "cut short, no spare" };
+  Serial.printf("save: %s\n", SAVE_BOOT[saveRingBegin(saveFlashPartition())]);
   loadLang();  // idioma guardado (ES por defecto)
+  {
+    Preferences p;
+    p.begin("tamapoke", true);
+    callOn = p.getBool("call", true);
+    p.end();
+  }
   Wire.begin(IIC_SDA, IIC_SCL);
   // CST9217 (tactil), AXP2101 (PMU) y PCF85063 (RTC) comparten este bus I2C.
   // Red de seguridad para PMU/RTC (SensorLib NO respeta este timeout en el
@@ -744,6 +794,8 @@ void setup() {
 
   party.begin();
   pet.begin();
+  swapResume(pet);     // before the clock: the time away goes to whoever is out
+  missions.begin();
   sdBegin();
   thumbs.load();
 
@@ -751,18 +803,103 @@ void setup() {
   rtcBegin();
   batBegin();
   pwrSetup();
-  uint32_t e = rtcEpoch();
-  if (e == 0) {
-    rtcSetEpoch(1767225600UL);  // RTC virgen: semilla (la hora absoluta da igual,
-    e = rtcEpoch();             // solo importan las diferencias)
-    Serial.println("RTC sin hora: sembrado, sin progresion offline esta vez");
-  }
-  pet.syncClock(e);
+  clockBegin();
+  // Nothing on this board, but its game is on the card: ask before starting over
+  if (pet.awaitingStarter() && pet.registeredCount() == 0) backupLatest(restoreOffer);
 
   audioBegin();  // ES8311 + I2S + amplificador (suena un jingle de arranque)
+  stepsBegin();
   touchTaskBegin();   // last: everything above uses the I2C bus unguarded
 
   lastInteract = millis();
+}
+
+// All that waits to be written, in one go: a mission's XP and its being paid, say.
+void saveWaiting() {
+  SaveTxn txn;
+  pet.flushSave();
+  friends.flush();
+  missions.flush();
+}
+
+// ---------- the clock ----------
+// The clock chip runs off the battery while the board is off. Without a battery,
+// or with a flat one, it stops. The game then carries on from the last time it
+// saved, so that no day is lost and the streak goes on, and asks for the time.
+#define CLOCK_FIRST 1767225600UL       // 1 Jan 2026: a board that never had the time
+#define CLOCK_LAST 4102444800UL        // 2100, past which a date is nonsense
+#define CLOCK_ASK_MAGIC 0x7AABC10C
+RTC_NOINIT_ATTR uint32_t gClockAsk;    // still to be answered, across our own restarts
+
+void clockAsking(bool on) {
+  clockAsk = on;
+  gClockAsk = on ? CLOCK_ASK_MAGIC : 0;
+}
+
+void clockBegin() {
+  uint32_t e = 0;
+  RtcState st = RTC_GONE;
+  for (int i = 0; i < 5 && st != RTC_RUNNING; i++) {
+    if (i) delay(20);
+    st = rtcRead(&e);
+  }
+  uint32_t seen = pet.savedClock();
+  if (seen > CLOCK_LAST) seen = 0;
+  // Going back in time is the other way it shows that it was not running
+  if (st == RTC_RUNNING && e + 300 < seen) st = RTC_STOPPED;
+  bool ask = gClockAsk == CLOCK_ASK_MAGIC;
+  if (st == RTC_STOPPED) {
+    e = seen > CLOCK_FIRST ? seen : CLOCK_FIRST;
+    rtcSetEpoch(e);
+    ask = true;
+    Serial.println("clock: it had stopped, going on from the last save");
+  }
+  clockAsking(ask);
+  pet.syncClock(st == RTC_GONE ? 0 : e);
+}
+
+// The real date and time, from the install page. Today stays today: only the
+// name of the day changes, so the streak and the daily counts are kept.
+void clockMoveTo(uint32_t e) {
+  int32_t days = pet.lastSeenEpoch ? (int32_t)(e / 86400) - (int32_t)(pet.lastSeenEpoch / 86400) : 0;
+  SaveTxn txn;
+  pet.shiftDays(days);
+  friends.shiftDays(days);
+  lives.shiftDays(days);
+  missions.shiftDays(days);
+  rtcSetEpoch(e);
+  pet.setClock(e);
+  friends.flush();
+  missions.flush();
+  if (clockAsk) clockOpen = false;
+  clockAsking(false);
+}
+
+// ---------- bringing back a copy ----------
+// `in` replaces the whole save. The creature comes back as it was saved: the
+// time since then is not lived through, or a copy from last week would come
+// back days older.
+bool restoreSave(const uint8_t *in, size_t n) {
+  uint32_t now = clockAsk ? 0 : rtcEpoch();     // 0: this board does not know
+  SaveTxn txn;
+  if (!saveImport(in, n)) return false;
+  party.begin();
+  pet.begin();
+  friends.begin();
+  missions.begin();
+  uint32_t seen = pet.savedClock();
+  if (now && seen) {
+    int32_t days = (int32_t)(now / 86400) - (int32_t)(seen / 86400);
+    pet.shiftDays(days);
+    friends.shiftDays(days);
+    lives.shiftDays(days);
+    missions.shiftDays(days);
+  }
+  if (now) pet.setClock(now);
+  else if (seen) rtcSetEpoch(seen);
+  friends.flush();
+  missions.flush();
+  return true;
 }
 
 // ---------- volume on the BOOT button ----------
@@ -901,10 +1038,14 @@ void loop() {
   wasRunReady = runReady;
 
   handleTouch();
+  pet.walk(stepsTake());
   handleVolumeButton(now);
   handleSerial();
   ensureMon();
+  micPoll();
+  callLoop(now);
   visitLoop();       // after ensureMon: a friend is only drawn next to a loaded pet
+  missionLoop();
 
   // A sprite pack can arrive long after the card was mounted: the web installer
   // streams it over PUT into the FIRMWARE THAT IS ALREADY RUNNING. gRegionArt was
@@ -922,11 +1063,12 @@ void loop() {
   // to the party screen to choose who it replaces, or to let it go.
   if (pet.endedKind != CER_NONE && !partyPick) {
     // party first, then the box; only a full box makes it your choice
+    SaveTxn txn;             // in its slot and no longer waiting, or neither
     if (party.add(pet.endedMon) || party.boxAdd(pet.endedMon)) {
       snprintf(partyBannerName, sizeof(partyBannerName), "%s",
                pet.endedMon.nick[0] ? pet.endedMon.nick : DEX_TBL[pet.endedMon.dex].name);
       partyBannerUntil = now + 3500;
-      pet.endedKind = CER_NONE;
+      pet.endedDone();
       sfxPlay(SFX_MEDAL);
     } else {
       partyPick = true;
@@ -940,10 +1082,10 @@ void loop() {
   if (now - lastPwr > 250) {
     lastPwr = now;
     if (pwrShortPressed()) {
-      screenOff = !screenOff;
-      pet.setScreenOff(screenOff);   // asleep only if it is also night
-      if (!screenOff) lastInteract = now;
+      setScreen(!screenOff);
     }
+    // Held a while: about to be switched off, and what waits to be saved with it
+    if (pwrHeld()) { pet.saveSoon(); saveWaiting(); }
   }
 
   // handleTouch() stamps lastInteract with a LATER clock than the `now` this pass
@@ -957,7 +1099,14 @@ void loop() {
   // otherwise only when the finger has been away for a while. An action that
   // asked to be saved (saveSoon) needs only that pause; the periodic autosave
   // also waits for the screen to dim or the creature to sleep, as it always has.
-  if (saveMoment(now)) { pet.flushSave(); friends.flush(); }
+  if (saveMoment(now)) {
+    saveWaiting();
+    backupTick(now, pet.lastSeenEpoch, false);
+  }
+
+  // The clock had stopped: say so on the first quiet main screen, once
+  if (clockAsk && !clockOpen && !screenOff && uiCurrentScreen() == SCR_MAIN && !pet.ceremony)
+    openClock();
 
   // anota la hora real cada 30 s (se persiste en cada save del juego)
   static uint32_t lastClock = 0;
@@ -979,6 +1128,8 @@ void loop() {
   // by the clock, never by the frame, so the rate changes how it LOOKS and not
   // how fast it goes. Keep it that way: frame_test runs each at two rates.
   if (mgPlaying()) lastInteract = now;     // steering by tilt touches nothing
+  powerLoop(now);
+  if (screenDark) return;                  // nobody is looking
   bool tapped = TAP_REDRAW && gRedraw;
   if (tapped || now - lastRender >= framePeriod()) {
     frameTick(now);
@@ -992,6 +1143,64 @@ void loop() {
       gDropBefore = millis();
     }
   }
+}
+
+// ---------- screen off ----------
+// `screenOff` is what the player asked for. `screenDark` is the board acting on it,
+// which waits for whatever cannot be left alone: a game against the clock, or a
+// friend at the other end of the radio. See power.h.
+static uint32_t darkAt = 0;
+uint32_t darkTouch = 0;                    // last touch with the screen off, 0 none
+static uint8_t litNow = 255;               // brightness last sent; 255 = send it again
+
+static bool cannotGoDark() {
+  return gameOpen || sackOpen || spdOpen || mgPlaying() || lan.live() || linkNowUp() ||
+         pet.ceremony || pet.evolving();
+}
+
+void setScreen(bool off) {
+  screenOff = off;
+  darkTouch = 0;
+  pet.setScreenOff(off);                   // asleep only if it is also night
+  audioQuiet(off);
+  if (!off) lastInteract = millis();
+}
+
+void powerLoop(uint32_t now) {
+  // Left alone on the battery: off by itself, the same as pressing PWR.
+  if (!screenOff && (int32_t)(now - lastInteract) > (int32_t)AUTO_OFF_MS && !usbPresent() &&
+      !cannotGoDark())
+    setScreen(true);
+
+  const bool want = screenOff && !cannotGoDark();
+  if (want != screenDark) {
+    screenDark = want;
+    if (want) {
+      darkAt = now;
+      gViewChanged = false;                // only a drawn frame clears it, and none will be
+      panel->setBrightness(0);
+      if (PANEL_SLEEP) panel->displayOff();
+      powerDark(true);
+    } else {
+      powerDark(false);
+      if (PANEL_SLEEP) panel->displayOn();
+      litNow = 255;                        // updateBrightness() lights it...
+      gRedraw = galleryDirty = true;       // ...once the picture is today's
+    }
+    return;
+  }
+  if (!screenDark) return;
+
+  const bool nap = NAPS && !usbPresent() && !audioBusy() && !wasPressed && touchQ.empty() &&
+                   now - darkAt > DARK_SETTLE_MS && !Serial.available() &&
+                   (!darkTouch || now - darkTouch > TOUCH_AWAKE_MS);
+  if (!nap) { delay(5); return; }
+  if (powerNap(NAP_MS)) {
+    gTouchIrq = true;                      // its edge came while nobody was counting
+    darkTouch = millis();
+    if (!darkTouch) darkTouch = 1;
+  }
+  stepsSample(true);                       // the touch task barely runs between naps
 }
 
 #define FRAME_FAST_MS 33      // something is moving
@@ -1065,15 +1274,30 @@ void updateBrightness(uint32_t now) {
   uint8_t target = pet.sleeping ? 25 : (usbPresent() ? 180 : 145);
   if (dimStage == 1) target = pet.sleeping ? 10 : 60;
   else if (dimStage == 2) target = 8;
-  if (screenOff) target = 0;
-  static uint8_t current = 255;
-  if (target != current) {
-    current = target;
+  if (screenOff || screenDark) target = 0;   // dark until there is a picture to show
+  if (target != litNow) {
+    litNow = target;
     panel->setBrightness(target);
   }
 }
 
 // ---------- consola serie (provision de SD + depuracion) ----------
+
+static uint8_t *saveBuffer() {
+  static uint8_t *b = nullptr;
+  if (!b) b = (uint8_t *)ps_malloc(SAVE_MAX_BYTES);
+  return b;
+}
+
+// What is on the board goes to the card first, as the "old" copy
+static bool restoreAndRestart(const uint8_t *b, size_t n) {
+  int16_t dex;
+  bool ok = n && savePeek(b, n, "dexn", &dex, 2) == 2;
+  if (ok) { saveWaiting(); backupKeepOld(); ok = restoreSave(b, n); }
+  Serial.println(ok ? "IMPORT OK" : "IMPORT REJECTED");
+  if (ok) { Serial.println("DONE"); delay(100); ESP.restart(); }
+  return ok;
+}
 
 void handleSerial() {
   if (!Serial.available()) return;
@@ -1100,7 +1324,7 @@ void handleSerial() {
     long want = line.substring(4).toInt();
     if (want < 1) want = 1;
     if (want > MAX_LEVEL) want = MAX_LEVEL;
-    pet.ageMinutes = (uint32_t)(want - 1) * MINUTES_PER_LEVEL;
+    pet.setLevel((uint8_t)want);
     pet.saveNow();
     Serial.printf("lvl=%u\n", pet.level());
   } else if (line.startsWith("MISS ")) {
@@ -1151,10 +1375,24 @@ void handleSerial() {
     Serial.println("DONE");
   } else if (line.startsWith("TIME ")) {
     uint32_t e = (uint32_t)line.substring(5).toInt();
-    rtcSetEpoch(e);
-    pet.setClock(e);
+    if (e < CLOCK_FIRST - 31536000UL || e > CLOCK_LAST) { Serial.println("ERR"); return; }
+    clockMoveTo(e);
     Serial.printf("rtc=%u\n", rtcEpoch());
     Serial.println("DONE");
+  } else if (line == "VER") {      // the install page asks what this board can do
+    Serial.printf("VER %s saves clock\n", FW_VERSION);
+    Serial.println("DONE");
+  } else if (line == "COPIES") {   // the spare saves on the card
+    if (!sdReady) Serial.println("COPIES NOCARD");
+    backupList([](const BackupInfo &i) {
+      Serial.printf("COPY %s %u %u %s|%s|%s\n", i.name, (unsigned)i.seen, i.level,
+                    i.dex > 0 ? DEX_TBL[i.dex].name : "Egg", i.nick, i.trainer);
+    });
+    Serial.println("DONE");
+  } else if (line.startsWith("COPYUSE ")) {
+    uint8_t *b = saveBuffer();
+    size_t n = b ? backupRead(line.substring(8).c_str(), b) : 0;
+    restoreAndRestart(b, n);
   } else if (line.startsWith("RTCSET ")) {  // solo RTC (simular apagados en pruebas)
     rtcSetEpoch((uint32_t)line.substring(7).toInt());
     Serial.printf("rtc=%u\n", rtcEpoch());
@@ -1232,30 +1470,35 @@ void handleSerial() {
     // Prints the whole save as a block of IMPORT commands. Pasting that block
     // back is the restore -- there is no separate format to get wrong, and no
     // single 2000-character line for a terminal to mangle.
-    static uint8_t buf[2048];
-    pet.flushSave();   // an action may still be waiting to be written
-    friends.flush();
-    size_t n = saveExport(buf, sizeof(buf));
+    uint8_t *buf = saveBuffer();
+    saveWaiting();     // an action may still be waiting to be written
+    size_t n = buf ? saveExport(buf, SAVE_MAX_BYTES) : 0;
     if (!n) { Serial.println("EXPORT FAIL"); return; }
+    Serial.setTxTimeoutMs(100);   // usually 0, which drops what does not fit
     Serial.printf("# TamaPoke save, %u bytes. Paste this whole block back.\n",
                   (unsigned)n);
     for (size_t i = 0; i < n; i += 48) {
-      Serial.print("IMPORT ");
-      for (size_t j = i; j < i + 48 && j < n; j++) Serial.printf("%02X", buf[j]);
-      Serial.println();
+      char l[112] = "IMPORT ";
+      size_t at = 7;
+      for (size_t j = i; j < i + 48 && j < n; j++) at += snprintf(l + at, 3, "%02X", buf[j]);
+      l[at++] = '\n';
+      if (Serial.write((const uint8_t *)l, at) != at) break;   // nobody is reading
     }
     Serial.println("IMPORT");        // the empty one commits
+    Serial.setTxTimeoutMs(0);
   } else if (line.startsWith("IMPORT")) {
     // IMPORT <hex>   append a chunk
     // IMPORT         commit what has been appended
-    static uint8_t in[2048];
+    static uint8_t *in = nullptr;    // its own: a save can come in between two lines
     static size_t inN = 0;
+    if (!in) in = (uint8_t *)ps_malloc(SAVE_MAX_BYTES);
+    if (!in) { Serial.println("IMPORT FULL"); return; }
     String hex = line.substring(6);
     hex.trim();
     if (hex.length()) {
       if (hex.length() & 1) { Serial.println("IMPORT ODD"); inN = 0; return; }
       for (size_t i = 0; i + 1 < (size_t)hex.length(); i += 2) {
-        if (inN >= sizeof(in)) { Serial.println("IMPORT FULL"); inN = 0; return; }
+        if (inN >= SAVE_MAX_BYTES) { Serial.println("IMPORT FULL"); inN = 0; return; }
         auto nyb = [](char c) -> int {
           if (c >= '0' && c <= '9') return c - '0';
           if (c >= 'A' && c <= 'F') return c - 'A' + 10;
@@ -1270,10 +1513,9 @@ void handleSerial() {
       return;                        // silent while collecting
     }
     if (!inN) { Serial.println("IMPORT EMPTY"); return; }
-    bool ok = saveImport(in, inN);
-    Serial.println(ok ? "IMPORT OK" : "IMPORT REJECTED");
+    size_t n = inN;
     inN = 0;
-    if (ok) { Serial.println("DONE"); delay(100); ESP.restart(); }
+    restoreAndRestart(in, n);
   } else if (line == "WIPE") {
     pet.factoryReset();     // borra NVS y reinicia -> partida nueva (eleccion de inicial)
     Serial.println("DONE");
@@ -1322,6 +1564,14 @@ void handleSerial() {
     Serial.printf("psram=%u screen=%s btlspr=%d/%d\n", (unsigned)ESP.getFreePsram(),
                   SCREEN_NAME[uiCurrentScreen() % SCR_COUNT],
                   btlPmd[0].loaded ? 1 : 0, btlPmd[1].loaded ? 1 : 0);
+    Serial.println("DONE");
+  } else if (line.startsWith("STEPS")) {
+    // STEPS        today's count, and whether the sensor is answering
+    // STEPS <n>    as if they had been walked (testing)
+    long n = line.substring(5).toInt();
+    if (n > 0) pet.walk(n > 60000 ? 60000 : (uint16_t)n);
+    Serial.printf("steps=%lu sensor=%d drinks=%u finds=%u/%u\n", (unsigned long)pet.stepsToday(),
+                  stepsWorking(), pet.drinksLeft(), pet.finds[0], pet.finds[1]);
     Serial.println("DONE");
   } else if (line == "STATS") {
     Serial.printf("spec=%d nv=%u com=%u fel=%u ene=%u lim=%u desc=%u sd=%d mon=%d bat=%d usb=%d rtc=%u\n",
@@ -1441,10 +1691,14 @@ void touchSample() {
 static void touchTask(void *) {
   for (;;) {
     touchSample();
+    stepsPoll();
     vTaskDelay(pdMS_TO_TICKS(touchPollMs()));
   }
 }
 #endif
+
+// The rest of what that task does. Tapping fast shakes the board as much as walking.
+void stepsPoll() { stepsSample(!tapGameOpen()); }
 
 void touchTaskBegin() {
 #ifdef ESP32
@@ -1462,7 +1716,9 @@ uint32_t uiViewSig() {
   s = s * 2 + (confirmUntil != 0);
   s = s * 2 + releaseConfirm;
   s = s * 2 + visitMenuOpen();
+  s = s * 2 + walkMenuOpen();
   s = s * 4 + choiceKind;
+  s = s * 4 + newGameAsk;
   s = s * 4 + btlMenu;
   s = s * 8 + mgPhase();
   s = s * 8 + partyDetail;
@@ -1491,6 +1747,7 @@ bool gameLand(int16_t x, int16_t y) {
   if (spdOpen) return spdHit(x, y);
   return false;
 }
+static uint32_t darkTap = 0;     // the first of the two that light the screen
 static bool landed = false;     // this gesture has already done its work
 
 // el toque se resuelve al LEVANTAR el dedo para distinguir tap de deslizar
@@ -1500,6 +1757,7 @@ void handleTouch() {
     if (millis() - lastPoll >= touchPollMs()) {
       lastPoll = millis();
       touchSample();
+      stepsPoll();
     }
   }
 
@@ -1509,6 +1767,7 @@ void handleTouch() {
 
   TouchEv e;
   while (touchQ.pop(e)) {
+    if (e.kind != TouchEv::MOVE) mic.deafen();     // a finger on the glass is as loud as a clap
     // saco de entrenamiento: cada toque cuenta al instante (aporrear rapido)
     if (sackOpen) {
       if (e.kind != TouchEv::LAND) wasPressed = e.kind != TouchEv::UP;
@@ -1542,11 +1801,15 @@ void handleTouch() {
       tStart = e.t;
       holdFired = false;
       swallowGesture = (dimStage > 0) || screenOff;  // si estaba a oscuras, solo despierta
+      if (screenOff) {
+        // Two taps light it, not one: a pocket touches the glass all the time.
+        uint32_t t = e.t ? e.t : 1;
+        if (darkTap && t - darkTap < DOUBLE_TAP_MS) { setScreen(false); darkTap = 0; }
+        else darkTap = darkTouch = t;
+      }
       // Aimed at a screen that was gone by the time it landed: a second tap out
       // of impatience, or one made while a save had everything frozen.
       if ((int32_t)(e.t - gDropBefore) < 0) swallowGesture = true;
-      if (screenOff) pet.setScreenOff(false);        // waking the screen wakes it
-      screenOff = false;
       lastInteract = millis();
       wasPressed = true;
       tOnBtn = !swallowGesture && gfx->buttonAt(e.x, e.y, &tBtn);
@@ -1640,9 +1903,10 @@ void onSwipeV(int dir) {
   if (trainOpen) { trainOpen = false; return; }
   if (movePickOpen) { movePickOpen = false; return; }
   if (boxOpen) { boxOpen = false; boxSel = 0; return; }   // vertical backs out
+  if (missionsOpen) { missionsOpen = false; return; }
   if (partyOpen) {
     if (partyDetail) { partyDetail = 0; return; }
-    if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
+    if (partyPick) { partyPick = false; pet.endedDone(); }
     partyOpen = false;
     return;
   }
@@ -1661,12 +1925,13 @@ void onSwipeV(int dir) {
     return;
   }
   if (kbOpen || pet.ceremony) return;
-  if (clockOpen) { clockOpen = false; return; }
+  if (clockOpen) { closeClock(); return; }
   if (cardOpen) {
     if (dir < 0) cardOpen = false;  // arriba cierra la ficha
     return;
   }
   if (visitMenuOpen()) { visitMenuClose(); return; }
+  if (walkMenuOpen()) { walkMenuClose(); return; }
   if (visitFighting()) return;
   // Swipe down is the PLAYER card, up is the creature's. The clock lost this
   // gesture on purpose -- the menu's SETTINGS row already opens it, and the
@@ -1699,10 +1964,14 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   char ty[24];
   if (d.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(d.type1));
   else snprintf(ty, sizeof(ty), "%s/%s", typeName(d.type1), typeName(d.type2));
-  gfx->setTextColor(UI_TRACK);
+  // ...and whether it would go on growing if it came back
+  int slot = fromBox ? PARTY_SLOTS + boxDetail - 1 : partyDetail - 1;
+  char ln[60];
+  snprintf(ln, sizeof(ln), "%s  -  %s", ty, T(lives.growing(slot) ? S_SW_GROWING : S_SW_GROWN));
+  gfx->setTextColor(0x8410);
   gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(ty) * 3, 64);
-  gfx->print(ty);
+  gfx->setCursor(CX - (int)strlen(ln) * 3, 64);
+  gfx->print(ln);
 
   {
     NoPress readOnly(gfx);   // these moves cannot be changed from here
@@ -1718,11 +1987,9 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   gfx->setCursor(CX - (int)strlen(st) * 3, 300);
   gfx->print(st);
 
-  // Bringing one back is only offered while an egg is waiting. Otherwise it
-  // would silently destroy whatever creature is currently alive, so with a pet
-  // alive this button invites it over instead. A box creature can also go to the
-  // party, which is always allowed if there is room.
-  int slot = fromBox ? PARTY_SLOTS + boxDetail - 1 : partyDetail - 1;
+  // With an egg waiting, a party creature can only be BROUGHT BACK, in its place.
+  // With a pet alive the two SWAP, or it comes over as a friend. A box creature
+  // goes to the party first, which is always allowed if there is room.
   bool here = visitingSlot(slot), canInvite = here || !pet.sleeping;
   const char *invLbl = here ? T(S_FR_HOME) : T(S_FR_INVITE);
   auto button = [](const char *s, int x, int w, uint16_t fill, uint16_t ink) {
@@ -1737,13 +2004,14 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   uint16_t invFill = !canInvite ? UI_TRACK : here ? UI_BAR_WARN : UI_BAR_OK;
   uint16_t invInk = !canInvite ? 0x8410 : here ? UI_INK : UI_BG_DAY;
   bool leftOk = fromBox ? party.firstFree() >= 0
-                        : inviteOffered() ? canInvite : pet.isEgg() && !pet.awaitingStarter();
+                        : inviteOffered() ? canSwap(pet, slot) : pet.isEgg() && !pet.awaitingStarter();
   if (fromBox) {
     button(T(S_BOX_TAKE), PDET_L_X, inviteOffered() ? PDET_T_W : PDET_L_W,
            leftOk ? UI_BAR_OK : UI_TRACK, leftOk ? UI_BG_DAY : 0x8410);
     if (inviteOffered()) button(invLbl, PDET_I_X, PDET_I_W, invFill, invInk);
   } else if (inviteOffered()) {
-    button(invLbl, PDET_L_X, PDET_L_W, invFill, invInk);
+    button(T(S_SWAP), PDET_L_X, PDET_T_W, leftOk ? 0x4C98 : UI_TRACK, leftOk ? UI_WHITE : 0x8410);
+    button(invLbl, PDET_I_X, PDET_I_W, invFill, invInk);
   } else {
     button(T(S_REVIVE), PDET_L_X, PDET_L_W, leftOk ? UI_BAR_OK : UI_TRACK, leftOk ? UI_BG_DAY : 0x8410);
   }
@@ -1898,10 +2166,34 @@ static void sheetInvite(int slot) {
   sfxPlay(SFX_TAP);
 }
 
+void showBanner(const char *a, const char *b) {
+  snprintf(bannerLine[0], sizeof(bannerLine[0]), "%s", a);
+  snprintf(bannerLine[1], sizeof(bannerLine[1]), "%s", b);
+  bannerUntil = millis() + 3500;
+}
+
+// SWAP: straight to the main screen with the other one out. It can be undone with
+// the same two taps, so it does not ask.
+static void sheetSwap(int slot) {
+  if (visitFighting() || !canSwap(pet, slot)) { sfxPlay(SFX_DENY); return; }
+  char a[40], b[40];
+  const PartyMon &m = party.slots[slot];
+  snprintf(a, sizeof(a), T(S_BTL_GO), m.nick[0] ? m.nick : DEX_TBL[m.dex].name);
+  snprintf(b, sizeof(b), T(S_SW_REST), pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name);
+  uint32_t e = rtcEpoch();
+  if (e) pet.lastSeenEpoch = e;      // saved with it, so no minute is lived twice
+  swapWithParty(pet, slot);
+  showBanner(a, b);
+  partyDetail = 0;
+  boxSwapFrom = boxSel = 0;
+  partyOpen = false;
+  sfxPlay(SFX_HATCH);
+}
+
 bool monSheetBtn(int16_t x, int16_t y, bool left) {
   if (y < PDET_BTN_Y || y > PDET_BTN_Y + PDET_BTN_H) return false;
   int x0 = left ? PDET_L_X : PDET_R_X;
-  int w = !left ? PDET_R_W : boxOpen && inviteOffered() ? PDET_T_W : PDET_L_W;
+  int w = !left ? PDET_R_W : inviteOffered() ? PDET_T_W : PDET_L_W;
   return x >= x0 && x <= x0 + w;
 }
 
@@ -1944,10 +2236,12 @@ void partyTap(int16_t x, int16_t y) {
     // The confirm is modal: while it is up nothing else on the sheet responds,
     // or a miss on YES would fall through to the move rows underneath it.
     if (releaseConfirm) { monSheetConfirmTap(x, y, false); return; }
-    if (inviteOffered() && monSheetBtn(x, y, true)) { sheetInvite(partyDetail - 1); return; }
+    if (monInviteBtn(x, y)) { sheetInvite(partyDetail - 1); return; }
+    if (inviteOffered() && monSheetBtn(x, y, true)) { sheetSwap(partyDetail - 1); return; }
     if (monSheetBtn(x, y, true)) {           // BRING BACK
       if (!pet.isEgg() || pet.awaitingStarter()) { sfxPlay(SFX_DENY); return; }
-      pet.reviveFrom(party.slots[partyDetail - 1]);
+      SaveTxn txn;
+      pet.reviveFrom(party.slots[partyDetail - 1], lives.of(partyDetail - 1));
       party.releaseAt(partyDetail - 1);      // it is alive now, not banked
       partyDetail = 0;
       boxSwapFrom = 0;
@@ -1987,7 +2281,7 @@ void partyTap(int16_t x, int16_t y) {
   if ((y >= 372 && y <= 416 && x >= 133 && x <= 333) || y < 34) {
     if (partyPick) {                 // declined the swap: the pet is let go
       partyPick = false;
-      pet.endedKind = CER_NONE;
+      pet.endedDone();
     }
     partyOpen = false;
     sfxPlay(SFX_TAP);
@@ -2017,11 +2311,12 @@ void partyTap(int16_t x, int16_t y) {
       sfxPlay(SFX_TAP);
       return;
     }
+    SaveTxn txn;
     party.replaceAt(i, pet.endedMon);
     snprintf(partyBannerName, sizeof(partyBannerName), "%s",
              pet.endedMon.nick[0] ? pet.endedMon.nick : DEX_TBL[pet.endedMon.dex].name);
     partyBannerUntil = millis() + 3500;
-    pet.endedKind = CER_NONE;
+    pet.endedDone();
     partyPick = false;
     partyOpen = false;
     sfxPlay(SFX_MEDAL);
@@ -2077,9 +2372,10 @@ void onSwipe(int dir) {
     else boxPage = (uint8_t)p;
     return;
   }
+  if (missionsOpen) { missionsOpen = false; return; }
   if (partyOpen) {
     if (partyDetail) { partyDetail = 0; return; }
-    if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
+    if (partyPick) { partyPick = false; pet.endedDone(); }
     partyOpen = false;
     return;
   }
@@ -2097,6 +2393,7 @@ void onSwipe(int dir) {
     // gesture: it has a menu row, and gestures are worth more spent on screens
     // without one.
     if (visitMenuOpen()) { visitMenuClose(); return; }
+    if (walkMenuOpen()) { walkMenuClose(); return; }
     if (visitFighting()) return;
     if (!pet.ceremony && !confirmUntil) {
       if (dir < 0) { gymOpen = true; gymPick = true; gymPage = 0; rpickPage = 0; }
@@ -2127,12 +2424,19 @@ void onSwipe(int dir) {
 void onTap(int16_t x, int16_t y) {
   if (pet.awaitingStarter()) {  // primera partida: region y luego inicial
     if (!starterRegionDone) {
+      if (restoreOffer.name[0]) { restoreOfferTap(x, y); return; }
       int r = regionPickTap(x, y, RPICK_FOR_START);
       if (r >= 0) {
         pet.setRegion((uint8_t)r);   // the region picked here is where eggs come from too
         starterRegionDone = true;
         sfxPlay(SFX_TAP);
       }
+      return;
+    }
+    if (x >= STARTER_BACK_X && x <= STARTER_BACK_X + STARTER_BACK_W &&
+        y >= STARTER_BACK_Y && y <= STARTER_BACK_Y + STARTER_BACK_H) {
+      starterRegionDone = false;
+      sfxPlay(SFX_TAP);
       return;
     }
     for (int i = 0; i < starterCountShown(pet.region); i++) {
@@ -2287,7 +2591,8 @@ void onTap(int16_t x, int16_t y) {
       else if (i == MENU_SETTINGS) { openClock(); }
       else if (i == MENU_RETIRE) {
         if (!pet.canRetireNow()) { sfxPlay(SFX_DENY); return; }
-        choiceKind = 3; choiceUntil = millis() + 12000;
+        // once the farewell is earned this IS the farewell, so it asks the same way
+        choiceKind = pet.retireIsFree() ? 2 : 3; choiceUntil = millis() + 12000;
       }
       return;                                     // CLOSE: just shut
     }
@@ -2315,6 +2620,7 @@ void onTap(int16_t x, int16_t y) {
     movePickOpen = false;   // tap anywhere else = back to the moves page
     return;
   }
+  if (missionsOpen) { missionsOpen = false; sfxPlay(SFX_TAP); return; }
   if (partyOpen) {
     partyTap(x, y);
     return;
@@ -2400,9 +2706,12 @@ void onTap(int16_t x, int16_t y) {
     return;
   }
   if (feedMenuUntil) {       // selector de comida
-    if (millis() < feedMenuUntil && y >= 288 && y <= 352 && x >= 101 && x <= 365) {
-      int item = (x - 101) / 66;
-      if (item == 3) pet.feedCandy();
+    if (millis() < feedMenuUntil && y >= 288 && y <= 352 && x >= FEED_X && x < FEED_X + FEED_W) {
+      int item = (x - FEED_X) / FEED_CELL;
+      if (item == 4) {
+        // refused: say so, and leave the tray open for something else
+        if (!pet.feedDrink()) { sfxPlay(SFX_DENY); feedMenuUntil = millis() + 6000; return; }
+      } else if (item == 3) pet.feedCandy();
       else pet.feedBerry(item);
       sfxPlay(SFX_EAT);
     }
@@ -2419,6 +2728,8 @@ void onTap(int16_t x, int16_t y) {
   }
   if (visitFighting()) return;           // they are busy; it is over in a moment
   if (visitMenuOpen()) { visitMenuTap(x, y); return; }
+  if (walkMenuOpen()) { walkMenuTap(x, y); return; }
+  if (missionBtnHit(x, y)) { missionsOpen = true; sfxPlay(SFX_TAP); return; }
   // boton de evolucion: abre el dialogo evolucionar/mantener
   if (pet.wantEvolveButton() && x >= EVO_BTN_X && x <= EVO_BTN_X + EVO_BTN_W &&
       y >= EVO_BTN_Y && y <= EVO_BTN_Y + EVO_BTN_H) {
@@ -2457,6 +2768,7 @@ void onTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     return;
   }
+  if (walkTap(x, y)) return;             // what it found while walking
   if (visitTap(x, y)) return;            // the friend, its button, or the pet beside it
   // tocar al bicho = caricia
   if (inPetZone(x, y)) {
@@ -2579,6 +2891,12 @@ void renderStarterSelect() {
     gfx->setCursor(178, ry + 24);
     gfx->print(de.name);
   }
+  gfx->fillRoundRect(STARTER_BACK_X, STARTER_BACK_Y, STARTER_BACK_W, STARTER_BACK_H, 14, UI_WHITE);
+  gfx->drawRoundRect(STARTER_BACK_X, STARTER_BACK_Y, STARTER_BACK_W, STARTER_BACK_H, 14, UI_INK);
+  gfx->setTextColor(UI_INK);
+  gfx->setTextSize(2);
+  gfx->setCursor(CX - (int)strlen(T(S_MG_BACK)) * 6, STARTER_BACK_Y + 16);
+  gfx->print(T(S_MG_BACK));
   gfx->flush();
 }
 
@@ -2604,6 +2922,7 @@ uint8_t uiCurrentScreen() {
   if (galleryOpen) return galleryPick ? SCR_DEXPICK : SCR_GALLERY;
   if (movePickOpen) return SCR_MOVEPICK;
   if (partyOpen) return boxOpen ? SCR_BOX : SCR_PARTY;
+  if (missionsOpen) return SCR_MISSIONS;
   if (kbOpen) return SCR_KEYBOARD;
   if (cardOpen) return SCR_CARD;
   if (playerOpen) return SCR_PLAYER;
@@ -2660,6 +2979,32 @@ void bootReport() {
   gCrumbMagic = 0;   // one report per crash, not on every later boot
 }
 
+// The offer to bring a game back from the card, over the region screen
+static void drawRestoreOffer() {
+  char what[40];
+  if (restoreOffer.dex > 0)
+    snprintf(what, sizeof(what), "%s Lv.%u", restoreOffer.nick[0] ? restoreOffer.nick
+             : DEX_TBL[restoreOffer.dex].name, restoreOffer.level);
+  else snprintf(what, sizeof(what), "%s", restoreOffer.trainer);
+  drawConfirmPanel(T(S_RST_Q), T(S_RST_SUB), what, UI_INK,
+                   T(S_RST_YES), UI_BAR_OK, UI_WHITE, T(S_NEWG), UI_TRACK, UI_INK);
+}
+
+void restoreOfferTap(int16_t x, int16_t y) {
+  int c1t, c1b, c2t, c2b;
+  uiConfirmRects(&c1t, &c1b, &c2t, &c2b);
+  if (x < CONFIRM_BTN_X || x > CONFIRM_BTN_X + CONFIRM_BTN_W) return;
+  if (y >= c1t && y <= c1b) {
+    uint8_t *b = saveBuffer();
+    size_t n = b ? backupRead(restoreOffer.name, b) : 0;
+    if (!n || !restoreAndRestart(b, n)) sfxPlay(SFX_DENY);
+    restoreOffer.name[0] = 0;
+  } else if (y >= c2t && y <= c2b) {
+    restoreOffer.name[0] = 0;
+    sfxPlay(SFX_TAP);
+  }
+}
+
 void render() {
   crumbDrop();   // so a crash can name the screen it happened on
   if (!(galleryOpen && !galleryPick)) gfx->clearButtons();   // rebuilt as the frame is drawn
@@ -2683,6 +3028,10 @@ void render() {
       else renderBox();
     } else if (partyDetail) renderPartyDetail();
     else renderParty();
+    return;
+  }
+  if (missionsOpen) {
+    renderMissions();
     return;
   }
   if (gameOpen) {
@@ -2804,11 +3153,13 @@ void render() {
     drawBars();
     drawButtons();
     drawCelebration();
+    drawMissionButton();
     if (visitFighting()) {}                                // it would cover the fight
     else if (pet.wantEvolveButton()) drawEvolveButton();        // CTA rojo: evolucionar
     else if (pet.canRunawayNow()) drawRunawayButton();     // CTA sombrio: escapada (abandono)
     else if (pet.wantFarewellButton()) drawFarewellButton();  // CTA dorado: despedida
     visitDrawOver();
+    walkDrawOver();
   }
 
   if (pet.sleeping) {
@@ -2826,14 +3177,22 @@ void render() {
       gfx->clearButtons();   // modal
       {
         NoPress frame(gfx);  // the tray is not a button; its four cells are
-        gfx->fillRoundRect(101, 288, 264, 64, 14, UI_WHITE);
-        gfx->drawRoundRect(101, 288, 264, 64, 14, inkColor());
+        gfx->fillRoundRect(FEED_X, 288, FEED_W, 64, 14, UI_WHITE);
+        gfx->drawRoundRect(FEED_X, 288, FEED_W, 64, 14, inkColor());
       }
-      for (int i = 0; i < 4; i++) gfx->addButton(104 + i * 66, 291, 62, 58, 12);
-      drawMap(SPR_ICON_FOOD, 16, 110, 296, 3, false);
-      drawMap(SPR_ICON_BERRY_B, 16, 176, 296, 3, false);
-      drawMap(SPR_ICON_BERRY_G, 16, 242, 296, 3, false);
-      drawMap(SPR_ICON_CANDY, 16, 308, 296, 3, false);
+      static const char *const *const ITEM[5] = { SPR_ICON_FOOD, SPR_ICON_BERRY_B, SPR_ICON_BERRY_G,
+                                                  SPR_ICON_CANDY, SPR_ICON_DRINK };
+      for (int i = 0; i < 5; i++) {
+        gfx->addButton(FEED_X + 3 + i * FEED_CELL, 291, 62, 58, 12);
+        drawMap(ITEM[i], 16, FEED_X + 9 + i * FEED_CELL - (i == 4 ? 9 : 0), 296, 3, false);
+      }
+      // how many drinks are left today; grey when it would be refused
+      char n[4];
+      snprintf(n, sizeof(n), "x%u", pet.drinksLeft());
+      gfx->setTextColor(pet.drinksLeft() && pet.energy < 100 ? UI_INK : UI_TRACK);
+      gfx->setTextSize(2);
+      gfx->setCursor(FEED_X + 4 * FEED_CELL + 38, 313);
+      gfx->print(n);
     }
   }
 
@@ -2884,9 +3243,121 @@ void render() {
     }
   }
 
+  drawTwoLineBanner();
+
   if (menuOpen) drawMenu();
 
   gfx->flush();
+}
+
+// ---------- daily missions ----------
+// The rules are in missions.h. A round button on the main screen, across from the
+// friend's, opens the page; a finished mission is paid when you are back on the main
+// screen, so its XP never mixes with what a game or a battle is showing.
+#define MISBTN_X 51
+#define MISBTN_Y (visitBtnY())
+
+static bool missionBtnShown() { return missions.ready() && !pet.isEgg() && !pet.ceremony; }
+
+bool missionBtnHit(int16_t x, int16_t y) {
+  int dx = x - MISBTN_X, dy = y - MISBTN_Y;
+  return missionBtnShown() && dx * dx + dy * dy <= 34 * 34;
+}
+
+void drawMissionButton() {
+  if (!missionBtnShown()) return;
+  const int x = MISBTN_X, y = MISBTN_Y;
+  const uint8_t n = missions.doneCount();
+  gfx->fillRoundRect(x - 26, y - 26, 52, 52, 26, n == MISSIONS ? UI_BAR_OK : UI_WHITE);
+  gfx->drawRoundRect(x - 26, y - 26, 52, 52, 26, UI_INK);
+  {
+    NoPress list(gfx);                         // a list, ticked as they are done
+    for (int i = 0; i < MISSIONS; i++) {
+      int ly = y - 13 + i * 10;
+      bool d = missions.done(i);
+      gfx->fillRect(x - 14, ly, 6, 6, !d ? UI_TRACK : n == MISSIONS ? UI_WHITE : UI_BAR_OK);
+      gfx->fillRect(x - 4, ly + 1, 18, 4, n == MISSIONS ? UI_WHITE : UI_INK);
+    }
+  }
+}
+
+static void centered(const char *s, int y, int size, uint16_t col) {
+  gfx->setTextColor(col);
+  gfx->setTextSize(size);
+  gfx->setCursor(CX - (int)strlen(s) * 3 * size, y);
+  gfx->print(s);
+}
+
+void renderMissions() {
+  gfx->page(CX, CY, 231, UI_BG_DAY);
+  NoPress plain(gfx);
+  centered(T(S_MS_TITLE), 46, 2, UI_INK);
+  centered(T(S_MS_NEW), 72, 1, 0x8410);
+  // Somebody whose level is final is paid in training instead
+  const bool grown = pet.frozen || pet.level() >= MAX_LEVEL;
+  char b[32];
+  for (int i = 0; i < MISSIONS; i++) {
+    const uint8_t goal = missionGoal(missions.s.kind[i]), have = missions.s.have[i];
+    const bool d = missions.done(i);
+    const int y = 94 + i * 78;
+    gfx->fillRoundRect(58, y, 350, 70, 12, UI_WHITE);
+    gfx->drawRoundRect(58, y, 350, 70, 12, d ? UI_BAR_OK : UI_INK);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(74, y + 12);
+    gfx->print(T((StrId)(S_MS_K0 + missions.s.kind[i])));
+    gfx->fillRoundRect(74, y + 42, 150, 14, 5, UI_TRACK);
+    int w = 146 * have / goal;
+    if (w > 0) gfx->fillRoundRect(76, y + 44, w, 10, 4, d ? UI_BAR_OK : UI_BAR_WARN);
+    snprintf(b, sizeof(b), "%u/%u", have, goal);
+    gfx->setCursor(236, y + 42);
+    gfx->print(b);
+    if (grown) snprintf(b, sizeof(b), T(S_FR_BONUS), MISSION_TRAIN);
+    else snprintf(b, sizeof(b), "+%u XP", MISSION_XP);
+    int z = grown ? 1 : 2;
+    gfx->setTextColor(d ? UI_BAR_OK : 0x8410);
+    gfx->setTextSize(z);
+    gfx->setCursor(394 - (int)strlen(b) * 6 * z, y + (grown ? 46 : 42));
+    gfx->print(b);
+  }
+  char all[60];
+  if (grown) snprintf(b, sizeof(b), T(S_FR_BONUS), MISSION_TRAIN_ALL);
+  else snprintf(b, sizeof(b), "+%u XP", MISSION_XP_ALL);
+  snprintf(all, sizeof(all), "%s: %s", T(S_MS_ALL), b);
+  centered(all, 340, 2, missions.doneCount() == MISSIONS ? UI_BAR_OK : UI_INK);
+  centered(T(S_BACK), 392, 2, UI_TRACK);
+  gfx->flush();
+}
+
+void missionLoop() {
+  missions.newDay(pet.lastSeenEpoch / 86400, pet);
+  if (missions.bars(pet)) pet.saveSoon();
+  if (!missions.owes() || uiCurrentScreen() != SCR_MAIN || visitFighting() || screenOff ||
+      bannerUntil || partyBannerUntil || choiceKind || confirmUntil || feedMenuUntil ||
+      pet.evolving() || pet.showMedal() || pet.showMilestone()) return;
+  MissionPrize r = missions.pay(pet);
+  if (!r.count) return;
+  char b[40] = "";
+  static const StrId STAT[3] = { S_TR_ATK, S_TR_DEF, S_TR_SPE };
+  if (r.level) {
+    char l[16];
+    snprintf(l, sizeof(l), T(S_LVL_FMT), r.level);
+    snprintf(b, sizeof(b), "+%u XP  %s", r.xp, l);
+  } else if (r.xp) snprintf(b, sizeof(b), "+%u XP", r.xp);
+  else if (r.gain) snprintf(b, sizeof(b), T(S_WIN_TRAIN_FMT), T(STAT[r.stat % 3]), r.gain);
+  else if (r.mastery) snprintf(b, sizeof(b), T(S_MASTERY_FMT), r.mastery);
+  showBanner(T(r.all ? S_MS_ALLDONE : S_MS_DONE), b);
+  sfxPlay(SFX_MEDAL);
+}
+
+void drawTwoLineBanner() {
+  if (!bannerUntil) return;
+  if ((int32_t)(millis() - bannerUntil) > 0) { bannerUntil = 0; return; }
+  NoPress banner(gfx);             // just above a medal's, which it may have caused
+  gfx->fillRoundRect(73, 82, 320, 64, 16, UI_BAR_OK);
+  gfx->drawRoundRect(73, 82, 320, 64, 16, UI_INK);
+  centered(bannerLine[0], bannerLine[1][0] ? 93 : 106, 2, UI_WHITE);
+  centered(bannerLine[1], 120, 2, UI_WHITE);
 }
 
 // ---------- minijuego: toques con la pokeball ----------
@@ -2983,7 +3454,7 @@ void stepGame() {
   // the clock, or three misses, whichever lands first
   if (gameUntil && millis() >= gameUntil && !gameOverUntil) {
     gameNewHi = (gameScore > pet.gameHi);
-    pet.playResult(gameScore);
+    ballGain = pet.playResult(gameScore);
     sfxPlay(gameNewHi && gameScore > 0 ? SFX_MEDAL : SFX_LEVEL);
     gameOverUntil = millis() + 4000;
     return;
@@ -2991,7 +3462,7 @@ void stepGame() {
   if (ballY > 384) {  // al suelo
     if (++gameMisses >= 3) {
       gameNewHi = (gameScore > pet.gameHi);
-      pet.playResult(gameScore);  // actualiza el record y da felicidad
+      ballGain = pet.playResult(gameScore);  // actualiza el record y da felicidad
       sfxPlay(gameNewHi && gameScore > 0 ? SFX_MEDAL : SFX_LEVEL);
       gameOverUntil = millis() + 4000;
     } else {
@@ -3027,6 +3498,7 @@ void sackTap() {
 enum TrainScene : uint8_t { TRAIN_BAG, TRAIN_TARGETS, TRAIN_BALL };   // rows of TRAIN_ART
 void drawGameScene(uint8_t scene);  // prototipo (definida mas abajo)
 void drawResultCard();
+static void trainResultText(char *out, size_t n, StrId fmt, uint8_t gain);
 
 void renderSack() {
   uint32_t now = millis();
@@ -3045,8 +3517,8 @@ void renderSack() {
     gfx->setTextSize(4);
     gfx->setCursor(CX - strlen(b) * 12, 150);
     gfx->print(b);
-    char g[18];
-    snprintf(g, sizeof(g), T(S_STR_GAIN_FMT), sackGain);
+    char g[28];
+    trainResultText(g, sizeof(g), S_STR_GAIN_FMT, sackGain);
     gfx->setTextColor(UI_BAR_BAD);
     gfx->setTextSize(3);
     gfx->setCursor(CX - strlen(g) * 9, 210);
@@ -3119,7 +3591,19 @@ void drawGameScene(uint8_t scene) {
 // The card behind a training result. The red and amber lines were lost against
 // the scenes by day, so it is dark at any hour; write on it in UI_INK_NIGHT.
 void drawResultCard() {
-  gfx->fillRoundRect(CX - 180, 134, 360, 154, 18, C565(0x1e, 0x26, 0x46));
+  gfx->fillRoundRect(CX - 180, 134, 360, 186, 18, C565(0x1e, 0x26, 0x46));
+  char s[40];                       // the experience, the same for all three
+  pet.xpText(s, sizeof(s));
+  gfx->setTextColor(C565(0x9f, 0xd8, 0xff));
+  gfx->setTextSize(2);
+  gfx->setCursor(CX - (int)strlen(s) * 6, 290);
+  gfx->print(s);
+}
+
+// What the training did: mastery when that is the news, the stat otherwise.
+static void trainResultText(char *out, size_t n, StrId fmt, uint8_t gain) {
+  if (pet.lastStar || pet.lastTalentMax || (!gain && pet.lastMastery)) pet.masteryText(out, n);
+  else snprintf(out, n, T(fmt), gain);
 }
 
 void renderGame() {
@@ -3155,7 +3639,10 @@ void renderGame() {
       gfx->setCursor(CX - strlen(rec) * 6, 214);
       gfx->print(rec);
     }
-    const char *msg = gameScore >= 10 ? T(S_GREAT_JOY) : T(S_PLUS_JOY);
+    char msg[40];                  // the defence it earned, or the fun when that is all
+    if (pet.lastStar || pet.lastTalentMax || (!ballGain && pet.lastMastery)) pet.masteryText(msg, sizeof(msg));
+    else if (ballGain) snprintf(msg, sizeof(msg), T(S_WIN_TRAIN_FMT), T(S_TR_DEF), ballGain);
+    else snprintf(msg, sizeof(msg), "%s", gameScore >= 10 ? T(S_GREAT_JOY) : T(S_PLUS_JOY));
     gfx->setTextColor(ink);
     gfx->setCursor(CX - strlen(msg) * 6, 250);
     gfx->print(msg);
@@ -3268,18 +3755,23 @@ void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
 // no hay que gestionar zona horaria. Preserva el dia (no rompe racha/edad).
 
 void openClock() {
+  clockAskShown = clockAsk;
   uint32_t e = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
   clockH = (e / 3600) % 24;
   clockM = (e / 60) % 60;
   clockOpen = true;
+  newGameAsk = 0;
 }
 
 void applyClock() {
   uint32_t base = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
   uint32_t e = (base / 86400) * 86400 + (uint32_t)clockH * 3600 + (uint32_t)clockM * 60;
+  // It had stopped, so what it says is the past: 08:00 after 22:00 is tomorrow.
+  // An hour back is only somebody putting it right.
+  if (clockAskShown && e + 3600 < base) e += 86400;
   rtcSetEpoch(e);
   pet.setClock(e);
-  clockOpen = false;
+  closeClock();
 }
 
 void drawClockBtn(int x, int y, const char *l) {
@@ -3301,7 +3793,30 @@ void drawClockBtn(int x, int y, const char *l) {
 #define VOL_MINUS_X 146
 #define VOL_PLUS_X 276
 #define VOL_BTN_W 48
+#define CLOCK_BTN_Y 340
+#define CLOCK_BTN_H 48
+#define CLOCK_NEW_X 73
+#define CLOCK_NEW_W 150
+#define CLOCK_OK_X 243
+#define CLOCK_OK_W 150
 static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT" };
+
+#define CALL_BTN_X 384          // beside the minutes: does it listen for a clap?
+#define CALL_BTN_Y 194
+#define CALL_BTN_S 50
+static void drawCallBtn() {
+  const int x = CALL_BTN_X, y = CALL_BTN_Y, m = x + CALL_BTN_S / 2;
+  const uint16_t ink = callOn ? UI_BG_DAY : UI_INK;
+  gfx->fillRoundRect(x, y, CALL_BTN_S, CALL_BTN_S, 12, callOn ? UI_BAR_OK : UI_WHITE);
+  gfx->drawRoundRect(x, y, CALL_BTN_S, CALL_BTN_S, 12, UI_INK);
+  gfx->fillRoundRect(m - 6, y + 8, 12, 20, 6, ink);                 // a microphone
+  gfx->fillRect(m - 11, y + 20, 3, 8, ink);
+  gfx->fillRect(m + 8, y + 20, 3, 8, ink);
+  gfx->fillRect(m - 10, y + 28, 20, 3, ink);
+  gfx->fillRect(m - 1, y + 31, 3, 6, ink);
+  gfx->fillRect(m - 7, y + 37, 15, 3, ink);
+  if (!callOn) for (int i = 0; i < 34; i++) gfx->fillRect(x + 8 + i, y + 41 - i, 4, 3, UI_BAR_BAD);
+}
 
 void renderClock() {
   gfx->page(CX, CY, 231, UI_BG_DAY);
@@ -3309,6 +3824,13 @@ void renderClock() {
   gfx->setTextSize(3);
   gfx->setCursor(CX - strlen(T(S_SET_TIME)) * 9, 44);
   gfx->print(T(S_SET_TIME));
+  if (clockAskShown) {
+    gfx->setTextSize(2);
+    gfx->setTextColor(UI_BAR_BAD);
+    gfx->setCursor(CX - (int)strlen(T(S_CLOCK_LOST)) * 6, 78);
+    gfx->print(T(S_CLOCK_LOST));
+    gfx->setTextColor(UI_INK);
+  }
 
   char t[8];
   snprintf(t, sizeof(t), "%02d:%02d", clockH, clockM);
@@ -3320,6 +3842,7 @@ void renderClock() {
   drawClockBtn(170, 190, "+");  // hora +
   drawClockBtn(252, 190, "-");  // min -
   drawClockBtn(318, 190, "+");  // min +
+  drawCallBtn();
   gfx->setTextSize(2);
   gfx->setTextColor(UI_TRACK);
   gfx->setCursor(120, 256);
@@ -3373,11 +3896,19 @@ void renderClock() {
   gfx->setCursor(LANG_PILL_X + (LANG_PILL_W - (int)strlen(lp) * 12) / 2, LANG_PILL_Y + 8);
   gfx->print(lp);
 
-  gfx->fillRoundRect(133, 340, 200, 48, 14, UI_BAR_OK);
+  gfx->fillRoundRect(CLOCK_OK_X, CLOCK_BTN_Y, CLOCK_OK_W, CLOCK_BTN_H, 14, UI_BAR_OK);
   gfx->setTextColor(UI_BG_DAY);
   gfx->setTextSize(3);
-  gfx->setCursor(CX - 18, 352);
+  gfx->setCursor(CLOCK_OK_X + CLOCK_OK_W / 2 - 18, CLOCK_BTN_Y + 12);
   gfx->print("OK");
+
+  // starting over: red writing on white, and nothing happens without two answers
+  gfx->fillRoundRect(CLOCK_NEW_X, CLOCK_BTN_Y, CLOCK_NEW_W, CLOCK_BTN_H, 14, UI_WHITE);
+  gfx->drawRoundRect(CLOCK_NEW_X, CLOCK_BTN_Y, CLOCK_NEW_W, CLOCK_BTN_H, 14, UI_BAR_BAD);
+  gfx->setTextColor(UI_BAR_BAD);
+  gfx->setTextSize(2);
+  gfx->setCursor(CLOCK_NEW_X + (CLOCK_NEW_W - (int)strlen(T(S_NEWG)) * 12) / 2, CLOCK_BTN_Y + 17);
+  gfx->print(T(S_NEWG));
 
   gfx->setTextColor(UI_TRACK);
   gfx->setTextSize(2);
@@ -3390,15 +3921,55 @@ void renderClock() {
   gfx->setTextSize(1);
   gfx->setCursor(CX - (int)strlen(ver) * 3, 436);
   gfx->print(ver);
+  if (newGameAsk && millis() > newGameUntil) newGameAsk = 0;
+  // The two buttons change places between the questions, so tapping twice in the
+  // same spot can never erase anything.
+  if (newGameAsk == 1)
+    drawConfirmPanel(T(S_NEWG_Q), T(S_NEWG_SUB1), T(S_NEWG_SUB2), UI_BAR_BAD,
+                     T(S_NEWG), UI_BAR_BAD, UI_WHITE, T(S_NEWG_KEEP), UI_BAR_OK, UI_WHITE);
+  else if (newGameAsk == 2)
+    drawConfirmPanel(T(S_NEWG_Q2), T(S_NEWG_SUB3), nullptr, UI_BAR_BAD,
+                     T(S_NEWG_KEEP), UI_BAR_OK, UI_WHITE, T(S_NEWG_ERASE), UI_BAR_BAD, UI_WHITE);
   gfx->flush();
 }
 
+// Everything this board has saved, then a restart into the region screen. The
+// language and the sound are how the device is set up, not the game, so they stay.
+static void eraseAndRestart() {
+  bool snd = audioEnabled();
+  uint8_t vol = audioVolume();
+  bool ear = callOn;
+  Serial.println("new game: erasing the save");
+  backupSetAside();      // the card keeps the old game, and stops offering it
+  pet.factoryReset();
+  setLang(gLang);
+  audioSetVolume(vol, true);
+  audioSetEnabled(snd);
+  setCall(ear);
+  delay(100);
+  ESP.restart();
+}
+
+static void newGameTap(int16_t x, int16_t y) {
+  int c1t, c1b, c2t, c2b;
+  uiConfirmRects(&c1t, &c1b, &c2t, &c2b);
+  const bool inX = x >= CONFIRM_BTN_X && x <= CONFIRM_BTN_X + CONFIRM_BTN_W;
+  const bool b1 = inX && y >= c1t && y <= c1b, b2 = inX && y >= c2t && y <= c2b;
+  const uint8_t ask = millis() > newGameUntil ? 0 : newGameAsk;
+  newGameAsk = 0;                    // anything but the red button is a no
+  sfxPlay(SFX_TAP);
+  if (ask == 1 && b1) { newGameAsk = 2; newGameUntil = millis() + 12000; }
+  else if (ask == 2 && b2) eraseAndRestart();
+}
+
 void clockTap(int16_t x, int16_t y) {
+  if (newGameAsk) { newGameTap(x, y); return; }      // modal
   if (y >= 190 && y <= 248) {  // fila de botones +/-
     if (x >= 104 && x < 162) clockH = (clockH + 23) % 24;
     else if (x >= 170 && x < 228) clockH = (clockH + 1) % 24;
     else if (x >= 252 && x < 310) clockM = (clockM + 59) % 60;
     else if (x >= 318 && x < 376) clockM = (clockM + 1) % 60;
+    else if (x >= CALL_BTN_X && x < CALL_BTN_X + CALL_BTN_S + 8) { setCall(!callOn); sfxPlay(SFX_TAP); }
     return;
   }
   if (y >= LANG_PILL_Y && y <= LANG_PILL_Y + LANG_PILL_H) {
@@ -3423,8 +3994,23 @@ void clockTap(int16_t x, int16_t y) {
       return;
     }
   }
-  if (y >= 340 && y <= 388 && x >= 133 && x <= 333) { applyClock(); return; }
+  if (y >= CLOCK_BTN_Y && y <= CLOCK_BTN_Y + CLOCK_BTN_H) {
+    if (x >= CLOCK_OK_X && x <= CLOCK_OK_X + CLOCK_OK_W) { applyClock(); return; }
+    if (x >= CLOCK_NEW_X && x <= CLOCK_NEW_X + CLOCK_NEW_W) {
+      newGameAsk = 1;
+      newGameUntil = millis() + 12000;
+      sfxPlay(SFX_TAP);
+      return;
+    }
+  }
   if (y >= 426) { speedReadout = !speedReadout; sfxPlay(SFX_TAP); }   // the version line
+}
+
+void closeClock() {
+  clockOpen = false;
+  newGameAsk = 0;
+  if (clockAskShown) clockAsking(false);      // asked once, whatever the answer
+  clockAskShown = false;
 }
 
 // llama + numero de racha arriba a la izquierda
@@ -3533,6 +4119,17 @@ void renderCardProfile() {
 }
 
 // pagina 1: combate (4 barras + boton de entrenar)
+// The training stars: five places, the earned ones filled. Nothing at all before
+// the first one, so a young creature's page does not look unfinished.
+void drawStars(int x, int y, uint8_t n) {
+  static const uint16_t ROWS[11] = { 0x020, 0x070, 0x070, 0x7FF, 0x3FE, 0x1FC, 0x1FC, 0x3FE, 0x3DE, 0x306, 0x202 };
+  if (!n) return;
+  for (int s = 0; s < MAX_STARS; s++)
+    for (int r = 0; r < 11; r++)
+      for (int c = 0; c < 11; c++)
+        if (ROWS[r] >> (10 - c) & 1) gfx->fillRect(x + s * 15 + c, y + r, 1, 1, s < n ? UI_BAR_WARN : UI_TRACK);
+}
+
 void renderCardStats() {
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(3);
@@ -3557,7 +4154,7 @@ void renderCardStats() {
   drawCardStat(184, T(S_STAT_SPE), pet.speStat(), 360, UI_BAR_WARN, pet.ivSpe);
   drawCardStat(224, T(S_STAT_VIT), pet.vitStat(), 360, UI_BAR_OK, pet.ivHp);
   drawCardStat(264, T(S_STAT_WGT), pet.weight, 100, 0xB3C8, IV_NONE);
-
+  for (int i = 0; i < 3; i++) drawStars(132, 104 + i * 40 + 18, pet.stars[i]);
 }
 
 // Draws one move as a row: name, its type in the type's own colour, and either
@@ -3776,7 +4373,7 @@ static void foeFromSpecies(Combatant &c, int16_t dex, uint8_t lvl, uint8_t iv) {
   Pet foe;
   foe.dbgHatchAs(dex, false);
   foe.ivAtk = foe.ivDef = foe.ivSpe = foe.ivHp = iv;
-  foe.ageMinutes = (uint32_t)(lvl ? lvl - 1 : 0) * MINUTES_PER_LEVEL;
+  foe.setLevel(lvl);
   foe.relearnFromLevel();
   combatantFromPet(c, foe);
 }
@@ -3796,8 +4393,7 @@ static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask) {
   if (maxCount > TRAINER_TEAM_MAX) maxCount = TRAINER_TEAM_MAX;
   if (!pet.isEgg() && btlSquadN < maxCount && (mask & 1)) {
     Pet tmp = pet;                       // a copy: cannot save (see PetStore)
-    if (maxLvl && tmp.level() > maxLvl)
-      tmp.ageMinutes = (uint32_t)(maxLvl - 1) * MINUTES_PER_LEVEL;
+    if (maxLvl && tmp.level() > maxLvl) tmp.setLevel(maxLvl);
     combatantFromPet(btlSquad[btlSquadN++], tmp);
     btlPetIn = true;      // the training reward goes to whoever fought for it
   }
@@ -3907,7 +4503,7 @@ void startBattle(int16_t dex, uint8_t lvl) {
   Pet foe;
   foe.dbgHatchAs(dex, false);
   foe.ivAtk = foe.ivDef = foe.ivSpe = foe.ivHp = 20;
-  foe.ageMinutes = (uint32_t)(lvl ? lvl - 1 : 0) * MINUTES_PER_LEVEL;
+  foe.setLevel(lvl);
   foe.relearnFromLevel();
   combatantFromPet(btlFoe, foe);
   btlMsgCount = 0;
@@ -3930,8 +4526,7 @@ void startBattle(int16_t dex, uint8_t lvl) {
 
 // A wild encounter, from the menu. Battle only: there is no catching, by the
 // owner's decision, so nothing here touches the Pokedex, the party or the box.
-bool startWildBattle() {
-  if (!pet.canWildBattle()) return false;
+static bool wildBattle() {
   int lvl = (int)pet.level() - 3 + (int)random(5);       // -3 .. +1
   if (lvl < 1) lvl = 1;
   if (lvl > MAX_LEVEL) lvl = MAX_LEVEL;
@@ -3943,8 +4538,20 @@ bool startWildBattle() {
   foeFromSpecies(btlFoe, dex, (uint8_t)lvl, (uint8_t)(8 + random(13)));
   btlHpShown[1] = btlFoe.maxHp;
   audioMusic(MUS_WILD);
-  pet.spendWildBattle();
   btlSay(T(S_WILD_APPEARS), btlFoe.name);
+  return true;
+}
+bool startWildBattle() {
+  if (!pet.canWildBattle() || !wildBattle()) return false;
+  pet.spendWildBattle();
+  return true;
+}
+// One met while walking: it waited for you, so it costs no energy, and being tired
+// does not matter.
+bool startFoundBattle() {
+  if (!pet.canMeetFind() || !wildBattle()) return false;
+  pet.finds[1]--;
+  pet.saveSoon();
   return true;
 }
 
@@ -4183,8 +4790,14 @@ static void btlResolve(uint8_t yourMove) {
       // Later leaders are worth more, and hard mode is worth roughly double.
       uint8_t amt = (btlHard ? 6 + random(5) : 3 + random(3)) + btlTrainer / 3;
       btlTrainGain = pet.rewardTraining(amt, btlTrainWhich);
+      pet.did(ME_GYM);
+      pet.addXp(btlHard ? XP_GYM_HARD : XP_GYM);
     }
-    if (btlWon && btlWild && btlPetIn) btlTrainGain = pet.rewardTraining(1, btlTrainWhich);
+    if (btlWon && btlWild && btlPetIn) {
+      btlTrainGain = pet.rewardTraining(1, btlTrainWhich);
+      pet.did(ME_WILD);
+      pet.addXp(XP_WILD);
+    }
     audioMusic(btlWon ? MUS_VICTORY : MUS_NONE);
     // Tell the peer before anything else: if we stop here without sending, the
     // other device sits on a battle that will never take another turn.
@@ -4201,6 +4814,12 @@ static void btlResolve(uint8_t yourMove) {
     if (btlTrainGain) {
       static const StrId NAMES[3] = { S_TR_ATK, S_TR_DEF, S_TR_SPE };
       btlSay(T(S_WIN_TRAIN_FMT), T(NAMES[btlTrainWhich % 3]), btlTrainGain);
+    }
+    if (btlWon && btlWild && btlPetIn) {
+      char s[40];
+      if (!btlTrainGain) { pet.masteryText(s, sizeof(s)); if (s[0]) btlSay("%s", s); }
+      pet.xpText(s, sizeof(s));
+      if (s[0]) btlSay("%s", s);
     }
   }
 }
@@ -4381,16 +5000,29 @@ void renderWin() {
     gfx->setTextSize(2);
     gfx->setCursor(CX - (int)strlen(l) * 6, 344);
     gfx->print(l);
+  } else if (btlPetIn && btlTrainer >= 0 && pet.lastMastery) {
+    pet.masteryText(l, sizeof(l));
+    gfx->setTextColor(UI_BAR_OK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 344);
+    gfx->print(l);
   } else if (btlPetIn && btlTrainer >= 0) {
     gfx->setTextColor(UI_TRACK);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 348);
     gfx->print(T(S_WIN_MAXED));
   }
+  if (btlPetIn && btlTrainer >= 0) {
+    pet.xpText(l, sizeof(l));
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 370);
+    gfx->print(l);
+  }
 
   gfx->setTextColor(UI_TRACK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 380);
+  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 400);
   gfx->print(T(S_BACK));
   gfx->flush();
 }
@@ -4944,8 +5576,8 @@ void renderSpeed() {
     gfx->setTextSize(4);
     gfx->setCursor(CX - strlen(b) * 12, 150);
     gfx->print(b);
-    char g[20];
-    snprintf(g, sizeof(g), T(S_SPD_GAIN_FMT), spdGain);
+    char g[28];
+    trainResultText(g, sizeof(g), S_SPD_GAIN_FMT, spdGain);
     gfx->setTextColor(UI_BAR_WARN);
     gfx->setTextSize(3);
     gfx->setCursor(CX - strlen(g) * 9, 210);
@@ -5629,6 +6261,7 @@ static void renderRegionPick(uint8_t mode) {
     gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
     gfx->print(T(S_BACK));
   }
+  else if (restoreOffer.name[0]) drawRestoreOffer();
   gfx->flush();
 }
 
@@ -5728,13 +6361,15 @@ void renderCardProgress() {
   gfx->print(lv);
 
   // barra de progreso al siguiente nivel (1 nivel = 60 min de juego)
-  uint8_t into = pet.ageMinutes % MINUTES_PER_LEVEL;
+  bool top = pet.level() >= MAX_LEVEL;
+  uint8_t into = top ? MINUTES_PER_LEVEL : pet.levelMinutes();
   int bx = 93, bw = 280, by = 158, bh = 22;
   gfx->fillRoundRect(bx, by, bw, bh, 6, UI_TRACK);
   int fw = (bw - 4) * into / MINUTES_PER_LEVEL;
   if (fw > 0) gfx->fillRoundRect(bx + 2, by + 2, fw, bh - 4, 5, UI_BAR_OK);
   char nx[26];
-  snprintf(nx, sizeof(nx), T(S_NEXT_LVL_FMT), MINUTES_PER_LEVEL - into, pet.level() + 1);
+  if (top) nx[0] = 0;
+  else snprintf(nx, sizeof(nx), T(S_NEXT_LVL_FMT), MINUTES_PER_LEVEL - into, pet.level() + 1);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
   gfx->setCursor(CX - strlen(nx) * 6, by + 32);
@@ -5742,7 +6377,7 @@ void renderCardProgress() {
 
   // estado de evolucion
   gfx->setTextColor(UI_TRACK);
-  gfx->setCursor(CX - strlen(T(S_EVO_LABEL)) * 6, 230);
+  gfx->setCursor(CX - strlen(T(S_EVO_LABEL)) * 6, 220);
   gfx->print(T(S_EVO_LABEL));
   char evoBuf[28];
   const char *evo;
@@ -5763,7 +6398,7 @@ void renderCardProgress() {
     }
   }
   gfx->setTextColor(evoCol);
-  gfx->setCursor(CX - strlen(evo) * 6, 256);
+  gfx->setCursor(CX - strlen(evo) * 6, 244);
   gfx->print(evo);
 
   // the day inherited from an early retire, said out loud -- otherwise this
@@ -5771,7 +6406,7 @@ void renderCardProgress() {
   if (pet.evoPenalty()) {
     gfx->setTextSize(1);
     gfx->setTextColor(UI_BAR_WARN);
-    gfx->setCursor(CX - (int)strlen(T(S_EVO_SLOW)) * 3, 286);
+    gfx->setCursor(CX - (int)strlen(T(S_EVO_SLOW)) * 3, 268);
     gfx->print(T(S_EVO_SLOW));
     gfx->setTextSize(2);
   }
@@ -5780,8 +6415,23 @@ void renderCardProgress() {
   char ms[24];
   snprintf(ms, sizeof(ms), T(S_MISTAKES_FMT), pet.careMistakes);
   gfx->setTextColor(pet.careMistakes > 0 ? UI_BAR_BAD : UI_INK);
-  gfx->setCursor(CX - strlen(ms) * 6, 312);
+  gfx->setCursor(CX - strlen(ms) * 6, 290);
   gfx->print(ms);
+
+  if (!top && !pet.frozen) {         // what playing has added today, and the limit
+    char xs[32];
+    snprintf(xs, sizeof(xs), T(S_XP_TODAY_FMT), pet.xpUsedToday(), XP_DAY);
+    gfx->setTextColor(UI_INK);
+    gfx->setCursor(CX - (int)strlen(xs) * 6, 314);
+    gfx->print(xs);
+  }
+
+  char st[40];                       // the board counts them, see steps.h
+  snprintf(st, sizeof(st), T(S_ST_TODAY_FMT), (unsigned long)pet.stepsToday(),
+           (unsigned long)STEPS_GOAL);
+  gfx->setTextColor(pet.stepsToday() >= STEPS_GOAL ? UI_BAR_OK : UI_INK);
+  gfx->setCursor(CX - (int)strlen(st) * 6, 340);
+  gfx->print(st);
 }
 
 void renderCard() {
@@ -5811,13 +6461,16 @@ void renderCard() {
 void saveByHand() {
   uint32_t e = rtcEpoch();
   if (e) pet.lastSeenEpoch = e;      // so no played minute is counted twice
+  SaveTxn txn;
   bool okPet = pet.saveChecked();
   bool okParty = party.saveChecked();
   bool okFriends = friends.saveChecked();
-  bool ok = okPet && okParty && okFriends;
+  bool okRest = lives.save() && missions.save();
+  bool ok = okPet && okParty && okFriends && okRest;
   if (volDirty) { volDirty = false; audioSetVolume(audioVolume(), true); }
   saveResult = ok ? SAVE_OK : SAVE_BAD;
   saveShownAt = millis();
+  if (ok) backupTick(saveShownAt, pet.lastSeenEpoch, true);
   sfxPlay(ok ? SFX_MEDAL : SFX_DENY);
   Serial.println(ok ? "SAVE OK" : "SAVE FAIL");
 }
@@ -5897,6 +6550,8 @@ void renderTrain() {
   const char *lbl[3] = { T(S_TR_ATK), T(S_TR_SPE), T(S_TR_DEF) };
   uint8_t cur[3] = { pet.trAtk, pet.trSpe, pet.trDef };
   uint8_t cap[3] = { pet.trMaxAtk(), pet.trMaxSpe(), pet.trMaxDef() };
+  uint8_t iv[3] = { pet.ivAtk, pet.ivSpe, pet.ivDef };
+  static const uint8_t STAT_OF[3] = { 0, 2, 1 };     // these rows, in Pet's own order
 
   for (int i = 0; i < 3; i++) {
     int y = TRAIN_ROW_Y(i);
@@ -5909,12 +6564,28 @@ void renderTrain() {
     gfx->setCursor(TRAIN_X + 32, y + 10);
     gfx->print(lbl[i]);
 
+    const uint8_t st = STAT_OF[i];
+    // where it is and how far it can go for now; past 100, the stars instead
+    if (pet.stars[st]) drawStars(TRAIN_X + TRAIN_W - 103, y + 12, pet.stars[st]);
+    else {
+      char v[12];
+      snprintf(v, sizeof(v), "%u/%u", cur[i], cap[i]);
+      gfx->setCursor(TRAIN_X + TRAIN_W - 32 - (int)strlen(v) * 12, y + 10);
+      gfx->print(v);
+    }
+
     uint8_t pct = trainPct(cur[i], cap[i]);
     int bx = TRAIN_X + 32, bw = TRAIN_W - 64, bh = 12, by = y + 34;
     gfx->fillRoundRect(bx, by, bw, bh, 4, UI_TRACK);
     int fw = (bw - 4) * pct / 100;
     if (fw > 0)
       gfx->fillRoundRect(bx + 2, by + 2, fw, bh - 4, 3, pct >= 100 ? UI_BAR_OK : UI_BAR_WARN);
+    // mastery: a thin line under a full bar, filling towards the next maximum or star
+    if (pct >= 100 && !pet.maxedOut(st)) {
+      uint8_t need = iv[i] < 31 ? MASTERY_IV : MASTERY_STAR;
+      gfx->fillRect(bx + 2, y + 48, bw - 4, 4, UI_TRACK);
+      gfx->fillRect(bx + 2, y + 48, (bw - 4) * pet.mastery[st] / need, 4, 0x4C98);
+    }
   }
 
   gfx->setTextColor(UI_INK);
@@ -6477,7 +7148,7 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
   gfx->drawRoundRect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, 16, UI_INK);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(q) * 6, 176);
+  gfx->setCursor(CX - (int)strlen(q) * 6, sub2 ? 166 : sub1 ? 170 : 176);
   gfx->print(q);
   if (sub1 || sub2) {
     gfx->setTextSize(1);
@@ -6503,6 +7174,49 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
   gfx->print(o2);
 }
 
+// Prints a text in lines of at most `cols` letters, centred, 20 px apart. Returns
+// how many lines it took.
+int printWrapped(const char *s, int y, int cols) {
+  int n = 0;
+  while (*s) {
+    int len = strlen(s), cut = len;
+    if (len > cols) {
+      for (cut = cols; cut > 0 && s[cut] != ' '; cut--) {}
+      if (!cut) cut = cols;
+    }
+    gfx->setCursor(CX - cut * 6, y + n * 20);
+    for (int i = 0; i < cut; i++) gfx->print(s[i]);
+    s += cut;
+    while (*s == ' ') s++;
+    n++;
+  }
+  return n;
+}
+
+// The farewell says what each answer does: above its button for the goodbye, under
+// it for staying. The buttons are where every confirm has them (uiConfirmRects).
+#define FARDLG_COLS 25
+void drawFarewellDialog(const char *q) {
+  gfx->clearButtons();
+  gfx->fillRoundRect(CONFIRM_X, 100, CONFIRM_W, 276, 16, UI_WHITE);
+  gfx->drawRoundRect(CONFIRM_X, 100, CONFIRM_W, 276, 16, UI_INK);
+  gfx->setTextSize(2);
+  gfx->setTextColor(UI_INK);
+  gfx->setCursor(CX - (int)strlen(q) * 6, 114);
+  gfx->print(q);
+  gfx->setTextColor(0x632C);
+  printWrapped(T(S_FAR_WHY), 141, FARDLG_COLS);
+  printWrapped(T(S_FAR_LATER), 329, FARDLG_COLS);
+  const char *o[2] = { T(S_FAR_GO), T(S_FAR_STAY) };
+  for (int i = 0; i < 2; i++) {
+    int y = i ? CONFIRM_B2_Y : CONFIRM_B1_Y;
+    gfx->fillRoundRect(CONFIRM_BTN_X, y, CONFIRM_BTN_W, CONFIRM_BTN_H, 12, i ? UI_BAR_OK : UI_BAR_WARN);
+    gfx->setTextColor(i ? UI_WHITE : UI_INK);
+    gfx->setCursor(CX - (int)strlen(o[i]) * 6, y + 18);
+    gfx->print(o[i]);
+  }
+}
+
 void drawChoiceDialog() {
   gfx->clearButtons();
   const char *q, *o1, *o2;
@@ -6521,8 +7235,8 @@ void drawChoiceDialog() {
     // until the party screen came up empty.
     if (!pet.retireIsFree()) { sub1 = T(S_RETIRE_COST); sub2 = T(S_RETIRE_GONE); }
   } else {                // despedida
-    q = T(S_FAR_Q); o1 = T(S_FAR_GO); o2 = T(S_FAR_STAY);
-    c1 = UI_BAR_WARN; t1 = UI_INK; c2 = UI_BAR_OK; t2 = UI_WHITE;
+    drawFarewellDialog(T(S_FAR_Q));
+    return;
   }
   drawConfirmPanel(q, sub1, sub2, UI_BAR_BAD, o1, c1, t1, o2, c2, t2);
 }
@@ -6683,7 +7397,7 @@ void petPut(float x) {
 // the two of them start a battle by themselves.
 bool mainQuiet() {
   return uiCurrentScreen() == SCR_MAIN && !screenOff && !dimStage && !feedMenuUntil &&
-         !confirmUntil && !choiceKind && !visitMenuOpen() && !bathUntil && !pet.sleeping &&
+         !confirmUntil && !choiceKind && !visitMenuOpen() && !walkMenuOpen() && !bathUntil && !pet.sleeping &&
          !pet.eating() && !pet.evolving() && !pet.ceremony && !wasPressed &&
          (int32_t)(millis() - lastInteract) > 4000;
 }
@@ -6773,6 +7487,7 @@ void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool
   while (s > 2 && a.h * s > 250) s--;  // acciones con frame grande (ataque)
   uint8_t fi = pmdFrameAt(a, t, loop);
   const uint8_t *fr = a.data + (uint32_t)fi * a.w * a.h;
+  s += callZoom;
   // anclar por los pies (a.base), no por el alto del lienzo: asi las acciones
   // con padding distinto (Hurt, Eat...) quedan todas a la misma altura de suelo
   int x0 = cx - a.w * s / 2, y0 = groundY - (a.base ? a.base : a.h) * s;
@@ -6787,6 +7502,78 @@ void drawPmdActM(PmdMon &m, uint8_t actId, int cx, int groundY, uint32_t t, bool
 }
 void drawPmdAct(uint8_t actId, int cx, int groundY, uint32_t t, bool loop, bool sil, uint8_t maxS) {
   drawPmdActM(pmd, actId, cx, groundY, t, loop, sil, maxS);
+}
+
+// ---- calling it: one clap and it looks up, a second and it comes running.
+// Listens only while the main screen is lit and nothing else is going on, and only for
+// claps (mic.h): nothing is recorded. The switch is in SETTINGS.
+bool callOn = true;
+static struct { uint8_t st; uint32_t t0, seen; } call;      // 1 looks up, 2 runs, 3 is here
+int callState() { return call.st; }
+static bool callMay() {
+  return callOn && uiCurrentScreen() == SCR_MAIN && !screenOff && !dimStage && !visitShown() &&
+         !pet.isEgg() && !pet.sleeping && !pet.ceremony && !pet.evolving() && !confirmUntil && !bathUntil;
+}
+void callLoop(uint32_t now) {
+  static uint32_t tried = 0;
+  if (mgOpen()) return;                // the games have the microphone then
+  if (!callMay()) {
+    if (micOn()) micEnd();
+    call.st = 0;
+    return;
+  }
+  if (!micOn()) {
+    // starts once things are quiet, and does not keep asking a board that has none
+    if (!mainQuiet() || (tried && now - tried < 60000)) return;
+    if (micBegin(false)) { mic.learnQuiet(); tried = 0; }
+    else tried = now ? now : 1;
+    return;
+  }
+  if (mic.learnDone()) mic.drift = true;
+  if (mic.learning) call.seen = mic.claps;
+}
+void setCall(bool on) {
+  callOn = on;
+  Preferences p;
+  p.begin("tamapoke", false);
+  p.putBool("call", on);
+  p.end();
+}
+static bool callDraw(uint32_t now) {
+  if (micOn() && !mic.learning && mic.claps != call.seen) {
+    call.seen = mic.claps;
+    if (call.st == 0) { call.st = 1; call.t0 = now; }
+    else if (call.st == 1) { call.st = 2; call.t0 = now; }
+    else if (call.st == 3) call.t0 = now;
+  }
+  if (!call.st) return false;
+  uint32_t t = now - call.t0;
+  int x = (int)beh.x;
+  if (call.st == 1) {                       // what was that?
+    int up = t < 300 ? (int)(sinf(t / 300.0f * 3.14f) * 26) : 0;
+    drawPmdAct(PMD_IDLE, x, PET_GROUND - up, 0, true, false, 5);
+    int by = PET_GROUND - 160;
+    gfx->fillRoundRect(x + 62, by, 38, 48, 12, UI_WHITE); gfx->drawRoundRect(x + 62, by, 38, 48, 12, UI_INK);
+    gfx->setTextColor(UI_BAR_BAD); gfx->setTextSize(4); gfx->setCursor(x + 71, by + 10); gfx->print("!");
+    if (t > 1800) call.st = 0, beh.until = 0;
+  } else if (call.st == 2) {                // coming!
+    float d = CX - beh.x, v = 0.2f * frameMs;
+    bool there = fabsf(d) <= v + 1;
+    if (!there) beh.x += d > 0 ? v : -v; else beh.x = CX;
+    drawPmdAct(d < 0 ? PMD_WALKL : PMD_WALKR, (int)beh.x, PET_GROUND - abs((int)(sinf(t / 70.0f) * 9)), t * 2, true, false, 5);
+    if (there && t > 350) { call.st = 3; call.t0 = now; }
+  } else {                                  // right up to the glass
+    callZoom = t < 120 ? 1 : t < 2600 ? 2 : t < 2750 ? 1 : 0;
+    int hop = t > 200 && t < 1400 ? abs((int)(sinf((t - 200) / 200.0f * 3.14f) * 22)) : 0;
+    drawPmdAct(t < 1400 && pmd.has(PMD_POSE) ? PMD_POSE : PMD_IDLE, CX, PET_GROUND + callZoom * 4 - hop, t, true, false, 5);
+    callZoom = 0;
+    if (t > 250) for (int i = 0; i < 3; i++) {
+      int p = (t / 9 + i * 45) % 135;
+      drawMap(SPR_HEART, 32, CX - 130 + i * 112 + (int)(sinf(p / 14.0f + i) * 8), 238 - p, 1, false);
+    }
+    if (t > 3000) { call.st = 0; beh.until = 0; beh.mode = 0; }
+  }
+  return true;
 }
 
 // elige el siguiente capricho del bicho cuando esta contento
@@ -6837,6 +7624,8 @@ void drawPetPMD() {
   } else if (m == MOOD_EATING && pmd.has(PMD_EAT)) {
     act = PMD_EAT;
     beh.t0 = 0;
+  } else if (m != MOOD_SLEEPING && m != MOOD_EATING && callDraw(now)) {
+    return;                            // however it feels, it comes when it is called
   } else if (m == MOOD_SAD && pmd.has(PMD_HURT)) {
     act = PMD_HURT;
   } else {

@@ -545,6 +545,25 @@ static const char* const SPR_ICON_CANDY[16] = {  // 16x16
   "................",
 };
 
+static const char* const SPR_ICON_DRINK[16] = {  // 16x16
+  "................",
+  ".....kkkkkk.....",
+  "....kssssssk....",
+  "....kSSSSSSk....",
+  "....kbbbbbbk....",
+  "...kbwbbbbbBk...",
+  "...kbwbbfbbBk...",
+  "...kbbbffbbBk...",
+  "...kbbffffbBk...",
+  "...kbbbffbbBk...",
+  "...kbbbfbbbBk...",
+  "...kbbbbbbbBk...",
+  "....kBBBBBBk....",
+  "....kSSSSSSk....",
+  ".....kkkkkk.....",
+  "................",
+};
+
 static const char* const SPR_EGG[32] = {  // 32x32
   "................................",
   "................................",

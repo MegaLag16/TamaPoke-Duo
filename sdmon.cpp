@@ -1,6 +1,7 @@
 #include "sdmon.h"
 #include "noart.h"
 #include "pin_config.h"
+#include "backup.h"
 #include "pet.h"   // gRegionArt, REGIONS -- the mask this narrows
 #include <FS.h>
 #include <SD_MMC.h>
@@ -159,11 +160,62 @@ bool sdBegin() {
   if (sdReady) {
     Serial.printf("SD montada: %llu MB\n", SD_MMC.cardSize() / (1024ULL * 1024ULL));
     SD_MMC.mkdir("/mons");
+    SD_MMC.mkdir("/saves");
     sdScanRegionArt();
   } else {
     Serial.println("SD no detectada (el juego usa los sprites de flash)");
   }
   return sdReady;
+}
+
+// ---------- spare saves (backup.h) ----------
+
+size_t cardRead(const char *path, uint8_t *buf, size_t cap) {
+  if (!sdReady || !SD_MMC.exists(path)) return 0;   // open() logs an error for a missing one
+  File f = SD_MMC.open(path, FILE_READ);
+  if (!f) return 0;
+  size_t n = f.size();
+  if (n > cap || f.read(buf, n) != n) n = 0;
+  f.close();
+  return n;
+}
+
+// Into a file of its own first, so a power cut leaves the old copy or the new one
+bool cardWrite(const char *path, const uint8_t *buf, size_t n) {
+  static const char TMP[] = "/saves/new.tmp";
+  if (!sdReady) return false;
+  File f = SD_MMC.open(TMP, FILE_WRITE);
+  if (!f) return false;
+  bool ok = f.write(buf, n) == n;
+  f.close();
+  f = SD_MMC.open(TMP, FILE_READ);
+  ok = ok && f && f.size() == n;
+  if (f) f.close();
+  if (!ok) { SD_MMC.remove(TMP); return false; }
+  cardRemove(path);
+  return SD_MMC.rename(TMP, path);
+}
+
+void cardRemove(const char *path) {
+  if (sdReady && SD_MMC.exists(path)) SD_MMC.remove(path);
+}
+
+void cardList(const char *dir, void (*each)(const char *file)) {
+  File d = sdReady ? SD_MMC.open(dir) : File();
+  if (!d) return;
+  File e;
+  while ((e = d.openNextFile())) {
+    String name = e.name();
+    bool isDir = e.isDirectory();
+    e.close();
+    if (!isDir) each(name.c_str());
+  }
+  d.close();
+}
+
+uint32_t boardNumber() {
+  uint64_t mac = ESP.getEfuseMac();      // the maker's half comes first in memory
+  return (uint32_t)(mac >> 24) & 0xFFFFFF;
 }
 
 bool SdMon::load(int16_t dexNum, bool shiny) {

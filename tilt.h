@@ -94,7 +94,13 @@ struct Tilt {
 };
 
 // The motion sensor itself (imu.cpp on the board, a stand-in on the host). It is
-// powered only while the maze is open.
+// powered only while a tilt game is open, or all the time once it counts steps.
 bool imuBegin();
 void imuEnd();
 bool imuRead(Vec3 &up);
+
+// Counting steps with it (steps.h decides what a step is).
+void stepsBegin();              // from here on the sensor stays on
+void stepsSample(bool count);   // takes a reading when one is due
+uint16_t stepsTake();           // the new ones since last asked
+bool stepsWorking();

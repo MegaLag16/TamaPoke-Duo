@@ -9,7 +9,7 @@ enum Lang : uint8_t { LANG_ES = 0, LANG_EN, LANG_FR, LANG_DE, LANG_IT, LANG_PT, 
 extern Lang gLang;  // idioma activo (definido en i18n.cpp)
 
 // IDs de cadena. El orden debe coincidir con la tabla STRINGS de i18n.cpp.
-enum StrId : uint8_t {
+enum StrId : uint16_t {
   // estado del bicho (statusMsg)
   S_EVOLVING, S_EATING, S_LIKES, S_HUNGRY, S_NEEDS_BATH,
   S_EXHAUSTED, S_SAD, S_CHUBBY, S_IS_SHINY, S_HAPPY,
@@ -48,7 +48,7 @@ enum StrId : uint8_t {
   // interruptor de sonido (ajustes)
   S_SND_ON, S_SND_OFF,
   S_EVO_TAP,        // texto del boton de evolucion
-  S_FAREWELL_BTN,   // texto del boton de despedida (lleva el nombre: "%s ...")
+  S_FAREWELL_BTN,   // texto del boton de despedida (lleva el nombre: "%s ...", 20 letras mas)
   S_RUNAWAY_BTN,    // texto del boton de escapada por abandono (final triste)
   // dialogos de decision (evolucionar/mantener, despedirse/quedaros)
   S_EVO_Q, S_EVO_KEEP, S_FAR_Q, S_FAR_GO, S_FAR_STAY,
@@ -176,6 +176,34 @@ enum StrId : uint8_t {
   S_FR_BOND_FMT,
   S_FR_SPENT,
   S_FR_ASLEEP,   // why INVITE is off
+  // swapping with the party
+  S_SWAP,            // a button: 7 letters or it is drawn small
+  S_SW_GROWING, S_SW_GROWN,   // on a party sheet: whether it goes on growing; 24 at most
+  S_SW_REST,         // banner: who stepped back
+  // daily missions
+  S_MS_TITLE, S_MS_NEW, S_MS_ALL,
+  S_MS_DONE, S_MS_ALLDONE,    // banner: 24 at most
+  S_MS_K0,           // the kinds, in the order of MissionKind: 23 at most
+  S_MS_K_END = S_MS_K0 + 12,
+  // the farewell, said out loud. Wrapped at 25 letters: three lines and two
+  S_FAR_WHY, S_FAR_LATER,
+  // experience, mastery and starting over
+  S_XP_DONE,         // today's limit: 24 letters at most
+  S_XP_TODAY_FMT,    // progress page: 22 with the numbers
+  S_MASTERY_FMT, S_TALENT_FMT, S_NEW_STAR,   // training results: 18 with the numbers
+  S_NEWG,            // a button in SETTINGS: 11 at most
+  S_NEWG_Q, S_NEWG_SUB1, S_NEWG_SUB2,        // first question: 25; small lines: 50
+  S_NEWG_Q2, S_NEWG_SUB3, S_NEWG_ERASE,      // second one
+  S_NEWG_KEEP,       // the way back: 22 at most
+  // saves and the clock
+  S_CLOCK_LOST,      // under the title of the clock screen: 28 at most
+  S_RST_Q, S_RST_SUB, S_RST_YES,   // a game on the card: 25, 50, 22 at most
+  // walking
+  S_ST_TODAY_FMT,    // progress page: 28 with the numbers
+  S_ST_FOUND,        // title of the panel: 22 at most
+  S_ST_BERRY_FMT, S_ST_WILD_FMT,             // its rows: 22 with the number
+  S_ST_GOAL,         // drawn large: 16 at most
+  S_ST_DRINK,        // 25 at most
   STR_COUNT
 };
 

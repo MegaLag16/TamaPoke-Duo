@@ -31,8 +31,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Listo para evolucionar!", "Sube todo a 40 para evolucionar",
     "Evoluciona en %u niv.", "Descuidos: %u",
     "SON ON", "SON OFF",
-    "EVOLUCIONAR", "%s quiere decirte algo...", "%s se siente abandonado...",
-    "Evolucionar?", "Mantener forma", "Despedirse?", "Despedirse", "Quedaros juntos",
+    "EVOLUCIONAR", "%s ya es mayor!", "%s se siente abandonado...",
+    "Evolucionar?", "Mantener forma", "Despedirse?", "Adios, nuevo huevo", "Quedaros juntos",
     "Elige tu inicial",
     "Sin sprites", "Cargalos en la SD",
     "PS", "IV %u",
@@ -54,7 +54,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "PESCA", "PAREJAS", "SURF", "ROCAS", "LANZAR", "SLOTS", "DIGLETT",
     "DESLIZA PARA GIRAR", "TOCA CUANDO SE HUNDA", "MANTEN PARA RECOGER", "MUY PRONTO!", "SE ESCAPO", "FROTA LA ROCA!", "LANZA LA BOLA", "CON CASCO NO!", "TOCA PARA GIRAR", "TOCA PARA PARAR",
     // the visiting friend
-    "INVITAR", "A CASA", "DE VISITA", "Con %s", "JUGAR JUNTOS", "COMBATE AMISTOSO %u/%u", "COMBATE POR DIVERSION", "RIVALES", "CONOCIDOS", "COMPANEROS", "BUENOS AMIGOS", "MEJORES AMIGOS", "ENTRENO +%u", "%s viene de visita", "%s se va a casa", "%s quiere pelea!", "%s se rinde!", "AMISTAD %s", "Hoy ya no hay premio", "esta durmiendo", },
+    "INVITAR", "A CASA", "DE VISITA", "Con %s", "JUGAR JUNTOS", "COMBATE AMISTOSO %u/%u", "COMBATE POR DIVERSION", "RIVALES", "CONOCIDOS", "COMPANEROS", "BUENOS AMIGOS", "MEJORES AMIGOS", "ENTRENO +%u", "%s viene de visita", "%s se va a casa", "%s quiere pelea!", "%s se rinde!", "AMISTAD %s", "Hoy ya no hay premio", "esta durmiendo",
+    // swapping, daily missions, the farewell explained
+    "CAMBIAR", "sigue creciendo", "adulto, nivel final", "%s descansa", "MISIONES DEL DIA", "hay nuevas a medianoche", "Las tres", "MISION CUMPLIDA!", "LAS TRES CUMPLIDAS!",
+    "Dale 3 bayas", "Dale su baya favorita", "Acaricialo 5 veces", "Todas las barras a 80", "Juega 3 minijuegos", "3 minijuegos distintos", "Entrena 2 veces", "Entrena FUE, VEL y DEF", "Gana un combate salvaje", "Gana 2 salvajes", "Gana 2 combates", "Vence a un lider", "Lucha con tu amigo",
+    "Se une a tu equipo y recibes un huevo con mas suerte.", "Sigue creciendo. Te lo preguntamos manana.",
+    // experience, mastery and starting over
+    "Hoy ya no hay mas XP", "XP DE HOY %u/%u", "MAESTRIA +%u", "TALENTO! MAX %u", "NUEVA ESTRELLA!", "REINICIAR", "Empezar de cero?", "Borra tu Pokemon, el equipo y la caja,", "la Pokedex y las medallas de esta placa", "Seguro? Se borra todo", "No se puede deshacer", "BORRAR TODO", "SEGUIR JUGANDO", "El reloj se paro. Ponlo bien", "Hay una partida guardada", "en la tarjeta de memoria", "RECUPERARLA",
+    // walking
+    "PASOS DE HOY %lu/%u", "EN EL PASEO", "COMER BAYA (%u)", "POKEMON SALVAJE (%u)", "META DE PASOS!", "+1 bebida de energia", },
   // ---------------- EN ----------------
   {
     "Evolving!", "Yum yum!", "It likes it!", "It's hungry!", "Needs a bath!",
@@ -79,13 +87,13 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Ready to evolve!", "All needs >=40 to evolve",
     "Evolves in %u lv.", "Slip-ups: %u",
     "SND ON", "SND OFF",
-    "EVOLVE!", "%s wants to tell you...", "%s feels abandoned...",
-    "Evolve?", "Keep form", "Say goodbye?", "Goodbye", "Stay together",
+    "EVOLVE!", "%s is all grown up!", "%s feels abandoned...",
+    "Evolve?", "Keep form", "Say goodbye?", "Goodbye, new egg", "Stay together",
     "Choose your starter",
     "No sprites", "Load them onto the SD",
     "HP", "IV %u",
     "MENU", "SETTINGS", "CLOSE", "PARTY %u/6", "- empty -", "%s joined the party!", "Party full: pick who to replace", "Let it go",
-    "STATS", "TRAINING", "STRENGTH", "SPEED", "DEFENCE", "Grows on its own when happy",
+    "STATS", "TRAINING", "STRENGTH", "SPEED", "DEFENSE", "Grows on its own when happy",
     "MOVES", "- empty -", "Choose a move", "Tap a slot to change", "PWR %u", "STATUS",
     "%s wants to learn", "Do not learn",
     "%s used %s", "Super effective!", "Not very effective...", "It had no effect...",
@@ -103,7 +111,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "FISHING", "PAIRS", "SURFING", "ROCKS", "TOSS", "SLOTS", "DIGLETT",
     "SLIDE TO STEER", "TAP WHEN IT DIPS", "HOLD TO REEL IN", "TOO SOON!", "IT GOT AWAY", "RUB THE ROCK!", "FLICK IT UP", "NOT THE HATS!", "TAP TO SPIN", "TAP TO STOP",
     // the visiting friend
-    "INVITE", "SEND HOME", "VISITING", "With %s", "PLAY TOGETHER", "TRAINING BATTLE %u/%u", "BATTLE, FOR FUN", "RIVALS", "NEW FRIENDS", "BUDDIES", "GOOD FRIENDS", "BEST FRIENDS", "TRAINING +%u", "%s came to visit", "%s is going home", "%s wants a battle!", "%s gives up!", "FRIENDSHIP %s", "No reward left today", "your Pokemon is asleep", },
+    "INVITE", "SEND HOME", "VISITING", "With %s", "PLAY TOGETHER", "TRAINING BATTLE %u/%u", "BATTLE, FOR FUN", "RIVALS", "NEW FRIENDS", "BUDDIES", "GOOD FRIENDS", "BEST FRIENDS", "TRAINING +%u", "%s came to visit", "%s is going home", "%s wants a battle!", "%s gives up!", "FRIENDSHIP %s", "No reward left today", "your Pokemon is asleep",
+    // swapping, daily missions, the farewell explained
+    "SWAP", "still growing", "grown up, final level", "%s takes a rest", "DAILY MISSIONS", "new ones at midnight", "All three", "MISSION DONE!", "ALL THREE DONE!",
+    "Give it 3 berries", "Feed its favorite berry", "Pet it 5 times", "Get all bars to 80", "Play 3 mini games", "3 different mini games", "Train twice", "Train STR, SPD and DEF", "Win a wild battle", "Win 2 wild battles", "Win 2 battles", "Beat a gym leader", "Battle with your friend",
+    "It joins your party, and you get a new egg with better odds.", "It keeps growing. We'll ask again tomorrow.",
+    // experience, mastery and starting over
+    "No more XP today", "XP TODAY %u/%u", "MASTERY +%u", "TALENT UP! MAX %u", "NEW STAR!", "NEW GAME", "Start a new game?", "This erases your Pokemon, party and box,", "the Pokedex and the badges on this board", "Really erase everything?", "This cannot be undone", "ERASE EVERYTHING", "KEEP PLAYING", "The clock stopped. Time now?", "Found a saved game", "on the memory card", "BRING IT BACK",
+    // walking
+    "STEPS TODAY %lu/%u", "FOUND ON YOUR WALK", "EAT THE BERRY (%u)", "WILD POKEMON (%u)", "STEP GOAL!", "+1 energy drink", },
   // ---------------- FR ----------------
   {
     "Il evolue!", "Miam miam!", "Il aime ca!", "Il a faim!", "Besoin d'un bain!",
@@ -128,8 +144,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Pret a evoluer!", "Tout a 40 pour evoluer",
     "Evolue dans %u niv.", "Negligences: %u",
     "SON ON", "SON OFF",
-    "EVOLUER", "%s veut te parler...", "%s se sent abandonne...",
-    "Evoluer?", "Garder forme", "Dire adieu?", "Adieu", "Rester ensemble",
+    "EVOLUER", "%s a bien grandi!", "%s se sent abandonne...",
+    "Evoluer?", "Garder forme", "Dire adieu?", "Adieu, nouvel oeuf", "Rester ensemble",
     "Choisis ton starter",
     "Pas de sprites", "Charge-les sur la SD",
     "PV", "IV %u",
@@ -151,7 +167,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "PECHE", "PAIRES", "SURF", "ROCHES", "LANCER", "SLOTS", "DIGLETT",
     "GLISSE POUR VIRER", "TOUCHE QUAND CA PLONGE", "MAINTIENS POUR TIRER", "TROP TOT!", "IL A FUI", "FROTTE LA ROCHE!", "LANCE LA BALL", "PAS LES CASQUES!", "TOUCHE: LANCER", "TOUCHE: ARRETER",
     // the visiting friend
-    "INVITER", "RENVOYER", "EN VISITE", "Avec %s", "JOUER ENSEMBLE", "COMBAT AMICAL %u/%u", "COMBAT POUR RIRE", "RIVAUX", "NOUVEAUX AMIS", "COPAINS", "BONS AMIS", "MEILLEURS AMIS", "ENTRAINEMENT +%u", "%s vient te voir", "%s rentre chez lui", "%s veut se battre!", "%s abandonne!", "AMITIE %s", "Plus de prix ce jour", "ton Pokemon dort", },
+    "INVITER", "RENVOYER", "EN VISITE", "Avec %s", "JOUER ENSEMBLE", "COMBAT AMICAL %u/%u", "COMBAT POUR RIRE", "RIVAUX", "NOUVEAUX AMIS", "COPAINS", "BONS AMIS", "MEILLEURS AMIS", "ENTRAINEMENT +%u", "%s vient te voir", "%s rentre chez lui", "%s veut se battre!", "%s abandonne!", "AMITIE %s", "Plus de prix ce jour", "ton Pokemon dort",
+    // swapping, daily missions, the farewell explained
+    "ECHANGER", "grandit encore", "adulte, niveau final", "%s se repose", "MISSIONS DU JOUR", "nouvelles a minuit", "Les trois", "MISSION REUSSIE!", "LES TROIS REUSSIES!",
+    "Donne-lui 3 baies", "Sa baie preferee", "Caresse-le 5 fois", "Toutes les barres a 80", "Joue a 3 mini-jeux", "3 mini-jeux differents", "Entraine-le 2 fois", "Entraine FOR, VIT, DEF", "Gagne un combat sauvage", "Gagne 2 sauvages", "Gagne 2 combats", "Bats un champion", "Combat avec ton ami",
+    "Il rejoint ton equipe et tu recois un oeuf plus prometteur.", "Il continue de grandir. On te redemande demain.",
+    // experience, mastery and starting over
+    "Plus d'XP aujourd'hui", "XP DU JOUR %u/%u", "MAITRISE +%u", "TALENT! MAX %u", "NOUVELLE ETOILE!", "RECOMMENCER", "Tout recommencer?", "Efface ton Pokemon, l'equipe et la boite,", "le Pokedex et les badges de cette carte", "Vraiment tout effacer?", "C'est irreversible", "TOUT EFFACER", "CONTINUER A JOUER", "L'horloge s'est arretee", "Partie trouvee", "sur la carte memoire", "LA RECUPERER",
+    // walking
+    "PAS DU JOUR %lu/%u", "TROUVE EN CHEMIN", "MANGER LA BAIE (%u)", "POKEMON SAUVAGE (%u)", "OBJECTIF ATTEINT", "+1 boisson energisante", },
   // ---------------- DE ----------------
   {
     "Entwickelt sich!", "Mampf mampf!", "Gefaellt ihm!", "Hat Hunger!", "Braucht ein Bad!",
@@ -176,8 +200,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Bereit zur Entwicklung!", "Alles >=40 zur Entwicklung",
     "Entwickelt in %u Lv.", "Patzer: %u",
     "TON AN", "TON AUS",
-    "ENTWICKELN", "%s will dir etwas sagen...", "%s fuehlt sich verlassen...",
-    "Entwickeln?", "Form behalten", "Abschied?", "Lebwohl", "Zusammen bleiben",
+    "ENTWICKELN", "%s ist erwachsen!", "%s fuehlt sich verlassen...",
+    "Entwickeln?", "Form behalten", "Abschied?", "Lebwohl, neues Ei", "Zusammen bleiben",
     "Waehle dein Starter",
     "Keine Sprites", "Auf die SD laden",
     "KP", "IV %u",
@@ -199,7 +223,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "ANGELN", "PAARE", "SURFEN", "FELSEN", "WERFEN", "SLOTS", "DIGLETT",
     "WISCHEN ZUM LENKEN", "TIPPEN WENN ER SINKT", "HALTEN ZUM EINHOLEN", "ZU FRUEH!", "ENTWISCHT", "REIB DEN FELS!", "WIRF DEN BALL", "NICHT DIE HELME!", "TIPPEN: DREHEN", "TIPPEN: STOPP",
     // the visiting friend
-    "EINLADEN", "HEIMSCHICKEN", "ZU BESUCH", "Mit %s", "ZUSAMMEN SPIELEN", "TRAININGSKAMPF %u/%u", "KAMPF ZUM SPASS", "RIVALEN", "NEUE FREUNDE", "KUMPEL", "GUTE FREUNDE", "BESTE FREUNDE", "TRAINING +%u", "%s ist zu Besuch", "%s geht nach Hause", "%s will kaempfen!", "%s gibt auf!", "FREUNDSCHAFT %s", "Heute kein Preis mehr", "dein Pokemon schlaeft", },
+    "EINLADEN", "HEIMSCHICKEN", "ZU BESUCH", "Mit %s", "ZUSAMMEN SPIELEN", "TRAININGSKAMPF %u/%u", "KAMPF ZUM SPASS", "RIVALEN", "NEUE FREUNDE", "KUMPEL", "GUTE FREUNDE", "BESTE FREUNDE", "TRAINING +%u", "%s ist zu Besuch", "%s geht nach Hause", "%s will kaempfen!", "%s gibt auf!", "FREUNDSCHAFT %s", "Heute kein Preis mehr", "dein Pokemon schlaeft",
+    // swapping, daily missions, the farewell explained
+    "TAUSCHEN", "waechst noch", "erwachsen, Endlevel", "%s ruht sich aus", "TAGESMISSIONEN", "neue um Mitternacht", "Alle drei", "MISSION GESCHAFFT!", "ALLE DREI GESCHAFFT!",
+    "Gib ihm 3 Beeren", "Gib die Lieblingsbeere", "Streichle es 5-mal", "Alle Balken auf 80", "Spiele 3 Minispiele", "3 andere Minispiele", "Trainiere 2-mal", "Trainiere KRF, INI, DEF", "Gewinne wilden Kampf", "Gewinne 2 wilde", "Gewinne 2 Kaempfe", "Besiege einen Leiter", "Kampf mit dem Freund",
+    "Es kommt ins Team, und du bekommst ein Ei mit besseren Chancen.", "Es waechst weiter. Wir fragen morgen wieder.",
+    // experience, mastery and starting over
+    "Heute keine XP mehr", "XP HEUTE %u/%u", "KOENNEN +%u", "TALENT! MAX %u", "NEUER STERN!", "NEUES SPIEL", "Neues Spiel starten?", "Loescht dein Pokemon, Team und Box,", "Pokedex und Orden auf diesem Geraet", "Wirklich alles loeschen?", "Das geht nicht rueckgaengig", "ALLES LOESCHEN", "WEITERSPIELEN", "Die Uhr stand still", "Spielstand gefunden", "auf der Speicherkarte", "ZURUECKHOLEN",
+    // walking
+    "SCHRITTE HEUTE %lu/%u", "UNTERWEGS GEFUNDEN", "BEERE ESSEN (%u)", "WILDES POKEMON (%u)", "SCHRITTZIEL!", "+1 Energiedrink", },
   // ---------------- IT ----------------
   {
     "Si evolve!", "Gnam gnam!", "Gli piace!", "Ha fame!", "Vuole un bagno!",
@@ -224,8 +256,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Pronto a evolvere!", "Tutto a 40 per evolvere",
     "Evolve tra %u liv.", "Disattenzioni: %u",
     "AUD ON", "AUD OFF",
-    "EVOLVI", "%s vuole dirti qualcosa...", "%s si sente abbandonato...",
-    "Evolvere?", "Mantieni forma", "Salutare?", "Addio", "Restare insieme",
+    "EVOLVI", "%s e' ormai grande!", "%s si sente abbandonato...",
+    "Evolvere?", "Mantieni forma", "Salutare?", "Addio, nuovo uovo", "Restare insieme",
     "Scegli l'iniziale",
     "Senza sprite", "Caricali sulla SD",
     "PS", "IV %u",
@@ -247,7 +279,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "PESCA", "COPPIE", "SURF", "ROCCE", "LANCIO", "SLOTS", "DIGLETT",
     "SCORRI PER GUIDARE", "TOCCA QUANDO AFFONDA", "TIENI PER TIRARE", "TROPPO PRESTO", "E' SCAPPATO", "STROFINA!", "LANCIA LA BALL", "NON I CASCHI!", "TOCCA PER GIRARE", "TOCCA PER FERMARE",
     // the visiting friend
-    "INVITA", "A CASA", "IN VISITA", "Con %s", "GIOCATE INSIEME", "LOTTA AMICHEVOLE %u/%u", "LOTTA PER GIOCO", "RIVALI", "NUOVI AMICI", "COMPAGNI", "BUONI AMICI", "MIGLIORI AMICI", "ALLENAMENTO +%u", "%s viene a trovarti", "%s torna a casa", "%s vuole lottare!", "%s si arrende!", "AMICIZIA %s", "Oggi niente premi", "il tuo Pokemon dorme", },
+    "INVITA", "A CASA", "IN VISITA", "Con %s", "GIOCATE INSIEME", "LOTTA AMICHEVOLE %u/%u", "LOTTA PER GIOCO", "RIVALI", "NUOVI AMICI", "COMPAGNI", "BUONI AMICI", "MIGLIORI AMICI", "ALLENAMENTO +%u", "%s viene a trovarti", "%s torna a casa", "%s vuole lottare!", "%s si arrende!", "AMICIZIA %s", "Oggi niente premi", "il tuo Pokemon dorme",
+    // swapping, daily missions, the farewell explained
+    "SCAMBIA", "cresce ancora", "adulto, livello finale", "%s si riposa", "MISSIONI DEL GIORNO", "nuove a mezzanotte", "Tutte e tre", "MISSIONE COMPIUTA!", "TUTTE E TRE FATTE!",
+    "Dagli 3 bacche", "La bacca preferita", "Accarezzalo 5 volte", "Tutte le barre a 80", "Gioca 3 minigiochi", "3 minigiochi diversi", "Allenalo 2 volte", "Allena FOR, VEL e DIF", "Vinci una lotta", "Vinci 2 lotte selvagge", "Vinci 2 lotte", "Batti un capopalestra", "Lotta con l'amico",
+    "Entra in squadra e ricevi un uovo con piu fortuna.", "Continua a crescere. Te lo richiediamo domani.",
+    // experience, mastery and starting over
+    "Niente piu XP oggi", "XP DI OGGI %u/%u", "MAESTRIA +%u", "TALENTO! MAX %u", "NUOVA STELLA!", "RICOMINCIA", "Ricominciare da zero?", "Cancella il tuo Pokemon, squadra e box,", "il Pokedex e le medaglie di questa scheda", "Cancellare davvero tutto?", "Non si puo annullare", "CANCELLA TUTTO", "CONTINUA A GIOCARE", "L'orologio si e fermato", "Partita trovata", "sulla scheda di memoria", "RECUPERALA",
+    // walking
+    "PASSI DI OGGI %lu/%u", "TROVATI PER STRADA", "MANGIA LA BACCA (%u)", "POKEMON SELVATICO (%u)", "META DEI PASSI!", "+1 bevanda energetica", },
   // ---------------- PT ----------------
   {
     "Evoluindo!", "Nham nham!", "Ele gosta!", "Esta com fome!", "Precisa de banho!",
@@ -272,8 +312,8 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Pronto a evoluir!", "Tudo a 40 para evoluir",
     "Evolui em %u niv.", "Descuidos: %u",
     "SOM ON", "SOM OFF",
-    "EVOLUIR", "%s quer dizer-te algo...", "%s sente-se abandonado...",
-    "Evoluir?", "Manter forma", "Despedir?", "Adeus", "Ficar juntos",
+    "EVOLUIR", "%s ja cresceu!", "%s sente-se abandonado...",
+    "Evoluir?", "Manter forma", "Despedir?", "Adeus, novo ovo", "Ficar juntos",
     "Escolhe o inicial",
     "Sem sprites", "Carrega-os no SD",
     "PS", "IV %u",
@@ -295,7 +335,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "PESCA", "PARES", "SURF", "ROCHAS", "LANCAR", "SLOTS", "DIGLETT",
     "DESLIZE PARA GUIAR", "TOQUE QUANDO AFUNDAR", "SEGURE PARA PUXAR", "CEDO DEMAIS!", "ESCAPOU", "ESFREGUE!", "LANCE A BOLA", "COM CAPACETE NAO!", "TOQUE PARA GIRAR", "TOQUE PARA PARAR",
     // the visiting friend
-    "CONVIDAR", "PARA CASA", "DE VISITA", "Com %s", "BRINCAR JUNTOS", "BATALHA AMIGA %u/%u", "BATALHA POR DIVERSAO", "RIVAIS", "NOVOS AMIGOS", "COLEGAS", "BONS AMIGOS", "MELHORES AMIGOS", "TREINO +%u", "%s veio visitar", "%s vai para casa", "%s quer lutar!", "%s desiste!", "AMIZADE %s", "Hoje nao ha premio", "seu Pokemon dorme", },
+    "CONVIDAR", "PARA CASA", "DE VISITA", "Com %s", "BRINCAR JUNTOS", "BATALHA AMIGA %u/%u", "BATALHA POR DIVERSAO", "RIVAIS", "NOVOS AMIGOS", "COLEGAS", "BONS AMIGOS", "MELHORES AMIGOS", "TREINO +%u", "%s veio visitar", "%s vai para casa", "%s quer lutar!", "%s desiste!", "AMIZADE %s", "Hoje nao ha premio", "seu Pokemon dorme",
+    // swapping, daily missions, the farewell explained
+    "TROCAR", "ainda cresce", "adulto, nivel final", "%s descansa", "MISSOES DO DIA", "novas a meia-noite", "As tres", "MISSAO CUMPRIDA!", "AS TRES CUMPRIDAS!",
+    "Da-lhe 3 bagas", "A baga favorita", "Acaricia-o 5 vezes", "Todas as barras a 80", "Joga 3 minijogos", "3 minijogos diferentes", "Treina 2 vezes", "Treina FOR, VEL e DEF", "Vence uma luta selvagem", "Vence 2 selvagens", "Vence 2 lutas", "Vence um lider", "Luta com o teu amigo",
+    "Junta-se a equipa e recebes um ovo com mais sorte.", "Continua a crescer. Perguntamos amanha.",
+    // experience, mastery and starting over
+    "Hoje nao ha mais XP", "XP DE HOJE %u/%u", "MAESTRIA +%u", "TALENTO! MAX %u", "NOVA ESTRELA!", "RECOMECAR", "Comecar de novo?", "Apaga o teu Pokemon, a equipa e a caixa,", "a Pokedex e as medalhas desta placa", "Apagar mesmo tudo?", "Nao se pode desfazer", "APAGAR TUDO", "CONTINUAR A JOGAR", "O relogio parou. Que horas?", "Jogo guardado encontrado", "no cartao de memoria", "RECUPERAR",
+    // walking
+    "PASSOS DE HOJE %lu/%u", "ACHADO NO PASSEIO", "COMER A BAGA (%u)", "POKEMON SELVAGEM (%u)", "META DE PASSOS!", "+1 bebida energetica", },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].

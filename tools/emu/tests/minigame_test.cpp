@@ -212,9 +212,9 @@ int main() {
   pet.sleeping = true; ck(!mgStart(MG_BERRY), "not while it sleeps"); fresh(); mgClose();
 
   // --- every game ends, pays what was agreed, and keeps its record
-  const uint8_t kinds[MG_COUNT] = { 3, 2, 3, 0, 2, 1, 2, 3, 1, 0, 0, 3, 1 };
+  const uint8_t kinds[13] = { 3, 2, 3, 0, 2, 1, 2, 3, 1, 0, 0, 3, 1 };
   auto tile = [](int g) { int x, y, h; while (mgPageNow() != MG_PAGE_OF(g)) mgSwipe(-1); mgTile(g, x, y, h); onTap(x + 50, y + h / 2); };
-  for (int g = 0; g < MG_COUNT; g++) {
+  for (int g = 0; g < 13; g++) {             // the rest: newgames_test
     if (g == MG_MAZE) continue;
     char w[80];
     for (int speed : { 45, 110 }) {
@@ -231,7 +231,7 @@ int main() {
       uint8_t was = 10, now = kinds[g] == 0 ? pet.trAtk : kinds[g] == 1 ? pet.trSpe : pet.trDef;
       printf("      game %d at %3d ms a frame: score %u, gain %u\n", g, speed, mg.score, mg.gain);
       snprintf(w, sizeof(w), "game %d ends", g); ck(ended, w);
-      static const int LEAST[MG_COUNT] = { 8, 20, 8, 360, 0, 12, 10, 20, 30, 20, 15, 1, 25 };
+      static const int LEAST[13] = { 8, 20, 8, 360, 0, 12, 10, 20, 30, 20, 15, 1, 25 };
       snprintf(w, sizeof(w), "game %d can be played well", g); ck(mg.score >= LEAST[g], w);
       snprintf(w, sizeof(w), "game %d pays once, as agreed", g);
       if (kinds[g] == 3) ck(mg.gain == min(30, 6 + (g < 6 ? 3 : 1) * mg.score) && pet.joy == 20 + mg.gain && pet.trAtk + pet.trDef + pet.trSpe == 30, w);
@@ -282,7 +282,7 @@ int main() {
     }
     ck(ok, "four different names, and they fit their buttons"); }
 
-  // --- the picker's two pages
+  // --- the picker's pages
   mgOpenPicker(); while (mgPageNow()) mgSwipe(-1);
   mgSwipe(-1); ck(mgPageNow() == 1 && mgPhase() == MGP_PICK, "a swipe left brings the second page");
   mgSwipe(1); ck(mgPageNow() == 0, "and right goes back");

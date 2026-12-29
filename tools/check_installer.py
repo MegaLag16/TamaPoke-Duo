@@ -88,7 +88,7 @@ def main():
         print("could not find a partition table in anything the manifest ships")
         return 1
 
-    keep = [(l, o, s) for (l, o, s) in table if l in ("nvs", "ffat")]
+    keep = [(l, o, s) for (l, o, s) in table if l in ("nvs", "gamesave")]
     print("what the installer writes:")
     for path, off, size in sorted(parts, key=lambda p: p[1]):
         print("  0x%06X..0x%06X  %s" % (off, off + size, path))
@@ -97,6 +97,20 @@ def main():
         print("  0x%06X..0x%06X  %s" % (off, off + size, label))
 
     bad = 0
+    # Where every board out there already has them. Moved, the save would still be
+    # in the flash and the new version would not find it.
+    where = {l: (o, s) for (l, o, s) in table}
+    if where.get("nvs") != (0x9000, 0x5000):
+        print("\nFAIL: nvs is not at 0x9000, 0x5000: every existing save would be lost")
+        bad += 1
+    if "gamesave" not in where:
+        print("\nFAIL: no gamesave partition: was this built without partitions.csv?")
+        bad += 1
+    app = where.get("app0", (0, 0))
+    for path, off, size in parts:
+        if path.endswith("app.bin") and (off != app[0] or size > app[1]):
+            print("\nFAIL: %s does not fit app0" % path)
+            bad += 1
     for label, poff, psize in keep:
         for path, off, size in parts:
             if off < poff + psize and poff < off + size:

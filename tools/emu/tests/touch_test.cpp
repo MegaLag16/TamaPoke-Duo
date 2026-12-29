@@ -102,11 +102,11 @@ int main(int argc, char **argv) {
   if (!pet.awaitingStarter()) { printf("FAIL: the region tap chose a starter\n"); return 1; }
   printf("picked KANTO, still on the starter flow\n");
 
-  // Negative control: below the three rows (they span y 110..344). If this
+  // Negative control: below the three rows (y 110..344) and BACK (380..426). If this
   // "selects" a starter the test proves nothing about coordinate routing.
-  click(233, 420);
+  click(233, 452);
   if (!pet.awaitingStarter()) { printf("FAIL: off-row click selected a starter\n"); return 1; }
-  printf("click at (233,420) off the rows: correctly ignored\n");
+  printf("click at (233,452) off the rows: correctly ignored\n");
 
   // row 0 == Kanto's first starter == Bulbasaur. Centre of the row: x 70..396, y 110..180.
   click(233, 145);

@@ -17,9 +17,13 @@ project, and copies are included in `docs/`.
 
 ## Added in TamaPoke Duo
 
-The visiting friend, thirteen mini games, wild battles, volume on the BOOT
+The visiting friend, thirty mini games, wild battles, volume on the BOOT
 button, manual saving, the new battle, main screen and training scenes, and the
 fixes to LAN battles, saving, sound, touch and drawing speed.
+
+The register values that start the microphone chip (`micin.cpp`) are from Espressif's
+[es7210 driver](https://github.com/espressif/esp-bsp/tree/master/components/es7210),
+Apache-2.0.
 
 ---
 

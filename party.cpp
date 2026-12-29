@@ -3,6 +3,8 @@
 #include <string.h>
 #include "dex.h"
 #include "friends.h"
+#include "save.h"
+#include "lives.h"
 
 Party party;
 
@@ -76,13 +78,16 @@ void Party::begin() {
     s.nick[sizeof(s.nick) - 1] = 0;
   }
   friends.begin();     // friendship goes by slot, so it loads right behind them
+  lives.begin();       // and so does what a resting creature left off with
 }
 
 void Party::save() {
+  SaveTxn txn;
   prefs.putBytes("party", slots, sizeof(slots));
 }
 
 void Party::boxSave() {
+  SaveTxn txn;
   prefs.putBytes("box", box, sizeof(box));
 }
 
@@ -118,27 +123,33 @@ int Party::boxFirstFree() const {
 bool Party::boxAdd(const PartyMon &m) {
   int i = boxFirstFree();
   if (i < 0) return false;
+  SaveTxn txn;
   box[i] = m;
   boxSave();
   friends.cleared(PARTY_SLOTS + i);
+  lives.cleared(PARTY_SLOTS + i);
   return true;
 }
 
 void Party::boxReleaseAt(uint8_t i) {
   if (i >= BOX_SLOTS) return;
+  SaveTxn txn;
   box[i] = PartyMon();
   boxSave();
   friends.cleared(PARTY_SLOTS + i);
+  lives.cleared(PARTY_SLOTS + i);
 }
 
 void Party::swapPartyBox(uint8_t partyIdx, uint8_t boxIdx) {
   if (partyIdx >= PARTY_SLOTS || boxIdx >= BOX_SLOTS) return;
+  SaveTxn txn;          // both sides or neither, or one could be lost or doubled
   PartyMon t = slots[partyIdx];
   slots[partyIdx] = box[boxIdx];
   box[boxIdx] = t;
   save();
   boxSave();
   friends.swapped(partyIdx, PARTY_SLOTS + boxIdx);
+  lives.swapped(partyIdx, PARTY_SLOTS + boxIdx);
 }
 
 uint8_t Party::count() const {
@@ -157,24 +168,30 @@ int Party::firstFree() const {
 bool Party::add(const PartyMon &m) {
   int i = firstFree();
   if (i < 0) return false;
+  SaveTxn txn;
   slots[i] = m;
   save();
   friends.cleared(i);
+  lives.cleared(i);
   return true;
 }
 
 void Party::replaceAt(uint8_t i, const PartyMon &m) {
   if (i >= PARTY_SLOTS) return;
+  SaveTxn txn;
   slots[i] = m;
   save();
   friends.cleared(i);
+  lives.cleared(i);
 }
 
 void Party::releaseAt(uint8_t i) {
   if (i >= PARTY_SLOTS) return;
+  SaveTxn txn;
   slots[i] = PartyMon();
   save();
   friends.cleared(i);
+  lives.cleared(i);
 }
 
 // Mirrors calcStat() in pet.cpp: base + level + IV contribution + training.

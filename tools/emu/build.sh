@@ -28,7 +28,7 @@ g++ -std=c++17 -O1 -w \
   -DSPRITE_DIR="\"$ROOT/tools/sdcard/mons\"" \
   $(sdl2-config --cflags) \
   -o tamapoke-emu \
-  sketch.cpp "$ROOT/minigames.cpp" "$ROOT/minigames2.cpp" wavout.cpp "$ROOT/audioseq.cpp" "$ROOT/gbsynth.cpp" "$ROOT/pet.cpp" "$ROOT/i18n.cpp" "$ROOT/party.cpp" "$ROOT/battle.cpp" "$ROOT/link.cpp" "$ROOT/save.cpp" "$ROOT/friends.cpp" "$ROOT/visit.cpp" \
+  sketch.cpp "$ROOT"/minigames*.cpp "$ROOT/mgkit.cpp" "$ROOT/mgtext.cpp" wavout.cpp "$ROOT/audioseq.cpp" "$ROOT/gbsynth.cpp" "$ROOT/pet.cpp" "$ROOT/i18n.cpp" "$ROOT/party.cpp" "$ROOT/battle.cpp" "$ROOT/link.cpp" "$ROOT/save.cpp" "$ROOT/friends.cpp" "$ROOT/visit.cpp" "$ROOT/backup.cpp" "$ROOT/walk.cpp" "$ROOT/lives.cpp" "$ROOT/missions.cpp" \
   host_impl.cpp font.cpp clock.cpp main_sdl.cpp \
   $(sdl2-config --libs)
 

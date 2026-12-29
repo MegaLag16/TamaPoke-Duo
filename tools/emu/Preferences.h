@@ -24,12 +24,29 @@ inline std::set<uint32_t> &nvsOpen() { static auto *s = new std::set<uint32_t>; 
 
 inline bool g_nvsFull = false;     // a test sets it: flash that refuses every write
 
+// The power going out: with g_power at n, n more flash writes happen and none
+// after that. The code carries on, as if on a board that is already dead; the
+// test then "starts" it again. -1 is mains. powercut_test cuts at every one.
+inline long g_power = -1;
+inline bool powerOp() {            // false: this write never reached the flash
+  if (g_power < 0) return true;
+  if (!g_power) return false;
+  g_power--;
+  return true;
+}
+
 class Preferences {
   uint32_t _handle = 0;
   bool _started = false;
   bool _readOnly = false;
   bool live() const { return _started && nvsOpen().count(_handle); }
   bool canPut() const { return live() && !_readOnly && !g_nvsFull; }
+  // The board does not write a value that is already there
+  void store(const char *k, const std::vector<uint8_t> &v) {
+    auto i = kv.find(k);
+    if (i != kv.end() && i->second == v) return;
+    if (powerOp()) kv[k] = v;
+  }
 public:
   NvsStore &kv = nvs();
   Preferences() {}
@@ -51,14 +68,17 @@ public:
     nvsOpen().erase(_handle);
     _started = false;
   }
-  bool clear() { if (!canPut()) return false; kv.clear(); return true; }
+  bool clear() { if (!canPut()) return false;
+    while (!kv.empty()) { if (!powerOp()) return true; kv.erase(kv.begin()); }
+    return true; }
+  bool remove(const char *k) { return canPut() && powerOp() && kv.erase(k) != 0; }
   bool isKey(const char *k) { return live() && kv.count(k) != 0; }
 
   template <typename T> size_t putT(const char *k, T v) {
     if (!canPut()) return 0;
     std::vector<uint8_t> b(sizeof(T));
     memcpy(b.data(), &v, sizeof(T));
-    kv[k] = b;
+    store(k, b);
     return sizeof(T);
   }
   template <typename T> T getT(const char *k, T d) {
@@ -82,7 +102,7 @@ public:
   size_t putBytes(const char *k, const void *p, size_t n) {
     if (!canPut()) return 0;
     const uint8_t *b = (const uint8_t *)p;
-    kv[k] = std::vector<uint8_t>(b, b + n);
+    store(k, std::vector<uint8_t>(b, b + n));
     return n;
   }
   // Size of a stored blob, 0 if absent. The firmware uses it to tell an
@@ -113,7 +133,7 @@ public:
   }
   size_t putString(const char *k, const char *v) {
     if (!canPut()) return 0;
-    kv[k] = std::vector<uint8_t>(v, v + strlen(v) + 1);
+    store(k, std::vector<uint8_t>(v, v + strlen(v) + 1));
     return strlen(v);
   }
   size_t getString(const char *k, char *out, size_t n) {

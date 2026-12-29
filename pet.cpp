@@ -4,6 +4,9 @@
 #include "moves.h"
 #include "noart.h"   // speciesHasArt(): the egg pool skips what cannot be drawn
 #include "audio.h"
+#include "i18n.h"
+#include "save.h"
+#include "lives.h"
 
 // Reads a blob that may be LONGER than the array we are reading it into.
 //
@@ -85,6 +88,8 @@ void Pet::newEgg() {
   hygiene = 100;
   poops = 0;
   ageMinutes = 0;
+  farDeclinedAge = 0;
+  xp = xpToday = 0;
   careMistakes = 0;
   mistakeCooldown = 0;
   sleeping = false;
@@ -93,16 +98,55 @@ void Pet::newEgg() {
 }
 
 // progresion offline: el tiempo paso aunque estuviera apagado, pero con
-// piedad — las barras bajan con suelo en 15 (vuelve hambriento, no muerto),
+// piedad — las barras bajan como con la pantalla apagada, con suelo en 20,
 // sin descuidos ni escapadas en ausencia
 static uint8_t dropTo(uint8_t v, uint8_t d, uint8_t fl) {
   if (v <= fl) return v;
   return (v - fl > d) ? v - d : fl;
 }
 
+// Takes num/den points off a bar and carries the rest over to the next minute.
+// Returns the whole points that went.
+static uint8_t drain(uint8_t &v, uint16_t &owed, uint16_t num, uint16_t den, uint8_t floor) {
+  uint8_t took = 0;
+  for (owed += num; owed >= den; owed -= den)
+    if (v > floor) { v--; took++; }
+  return took;
+}
+
+// THE one place the bars drop, for a minute lived, slept or spent switched off.
+// Asleep is about four times slower than awake, and stops where the morning asks
+// for some care without being a disaster.
+void Pet::drainMinute(Pace pace) {
+  const bool asleep = pace == PACE_ASLEEP;
+  const uint8_t half = pace == PACE_SCREEN_OFF ? 2 : 1;
+  const uint8_t fl = pace == PACE_SCREEN_OFF ? SCREEN_OFF_FLOOR : 0;
+
+  drain(fullness, owedFood, asleep ? 200 : 800 / half, FOOD_BAR_MIN * 8, asleep ? 30 : fl);
+  if (asleep) energy = clamp100(energy + 6);
+  else drain(energy, owedEne, (weight > 50 ? 4 : 2) / half, 2, fl);   // overweight tires twice as fast
+  drain(hygiene, owedHyg, asleep ? 200 : (800 + 200 * poops) / half, HYG_BAR_MIN * 8, asleep ? 45 : fl);
+  uint8_t times = 1 + (fullness < 30) + (hygiene < 30);
+  joyLost = drain(joy, owedJoy, asleep ? 200 : 800 * times / half, JOY_BAR_MIN * 8, asleep ? 35 : fl);
+}
+
 void Pet::setClock(uint32_t nowEpoch) {
   lastSeenEpoch = nowEpoch;
   if (nowEpoch) save();  // persiste ya: un corte de luz no pierde la referencia
+}
+
+void Pet::shiftDays(int32_t days) {
+  if (lastCareDay) lastCareDay += days;
+  if (xpDay) xpDay += days;
+  if (drinkDay) drinkDay += days;
+  if (stepDay) stepDay += days;
+}
+
+// Cut off anywhere in here, the old game comes back whole; see save.h.
+void Pet::factoryReset() {
+  SaveTxn txn;
+  prefs.clear();
+  saveRingErase();
 }
 
 void Pet::syncClock(uint32_t nowEpoch) {
@@ -117,24 +161,12 @@ void Pet::syncClock(uint32_t nowEpoch) {
   if (mins > 14UL * 24 * 60) mins = 14UL * 24 * 60;  // tope: 2 semanas
 
   for (uint32_t i = 0; i < mins; i++) {
-    ageMinutes++;
+    if (!frozen) ageMinutes++;   // the same rule tick() has
     if (isEgg()) {
       if (ageMinutes >= 3) hatch();  // eclosiona en tu ausencia
       continue;
     }
-    if (sleeping) {  // descanso: baja lento y con suelo, igual que en vivo
-      energy = clamp100(energy + 6);
-      if (ageMinutes % 2 == 0) {
-        fullness = dropTo(fullness, 1, 30);
-        joy = dropTo(joy, 1, 35);
-      }
-      if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
-      continue;
-    }
-    fullness = dropTo(fullness, 2, 15);
-    energy = dropTo(energy, 1, 15);
-    hygiene = dropTo(hygiene, 1, 15);
-    joy = dropTo(joy, 1, 15);
+    drainMinute(sleeping ? PACE_ASLEEP : PACE_SCREEN_OFF);
   }
   if (!isEgg()) {
     if (!sleeping) {  // durmiendo no ensucia
@@ -178,46 +210,32 @@ void Pet::tick() {
   applyAutoSleep();   // put down at 21:00 still goes to bed at 22:00
 
 
-  // el sueño es descanso: la energia se recupera y las necesidades bajan MUCHO
+  // el sueño es descanso: la energia se recupera y las necesidades bajan mucho
   // mas lento que despierto y con suelo (amanece pidiendo algo de mimo, no a
-  // cero, sin descuidos ni escapadas). despierto: comida -2/min, hig/joy -1/min.
-  // El peso aun se quema y el descanso cuenta para la DEF (ver defTick).
+  // cero, sin descuidos ni escapadas). El peso aun se quema y el descanso cuenta
+  // para la DEF (ver defTick).
   if (sleeping) {
-    energy = clamp100(energy + 6);
+    drainMinute(PACE_ASLEEP);
     if (weight > 0 && ageMinutes % 3 == 0) weight--;
-    if (ageMinutes % 2 == 0) {                 // ~4x mas lento que despierto
-      fullness = dropTo(fullness, 1, 30);
-      joy = dropTo(joy, 1, 35);
-    }
-    if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
     defTick(true);  // descansar tambien es bienestar: cuenta para la DEF
     checkMedals();  // aun puede cruzar un nivel por edad mientras duerme
     if (++ticksSinceSave >= 5) pendingSave = true;
     return;
   }
 
-  if (ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
+  if (!frozen && levelMinutes() == 0 && level() < MAX_LEVEL) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
 
-  fullness = clamp100(fullness - 2);
-  energy = clamp100(energy - 1);
-  if (fullness > 40 && poops < 3 && random(100) < 15) poops++;
-
-  hygiene = clamp100(hygiene - 1 - 4 * poops);
-  // el sobrepeso da pereza: la energia cae el doble
-  if (weight > 50) energy = clamp100(energy - 1);
+  drainMinute(screenIsOff ? PACE_SCREEN_OFF : PACE_AWAKE);
+  if (fullness > 40 && poops < 3 && random(MESS_EVERY_MIN * (screenIsOff ? 2 : 1)) == 0) poops++;
   if (weight > 0 && ageMinutes % 3 == 0) weight--;
 
   defTick(false);  // la calma forja la defensa
 
-  int dJoy = -1;
-  if (fullness < 30) dJoy -= 2;
-  if (hygiene < 30) dJoy -= 2;
-  joy = clamp100(joy + dJoy);
-
   // Descuido: dejar una estadistica por los suelos cuenta como error de
   // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
   if (mistakeCooldown > 0) mistakeCooldown--;
-  if (lowestStat() <= 10 && mistakeCooldown == 0) {
+  // Neither slip-ups nor the run-away hour count while the screen is off.
+  if (!screenIsOff && lowestStat() <= 10 && mistakeCooldown == 0) {
     careMistakes++;
     mistakeCooldown = 60;
     if (bond > 1) bond--;  // el descuido enfria el vinculo, pero sin arrasarlo:
@@ -230,7 +248,9 @@ void Pet::tick() {
 
   // abandono total: con TODO a cero durante una hora queda lista para escaparse;
   // NO se va sola, la dispara el usuario con el boton (final triste, lo presencia)
-  if (inTotalNeglect()) {
+  if (screenIsOff) {
+    // paused, neither counted nor forgiven
+  } else if (inTotalNeglect()) {
     if (neglectTicks < RUNAWAY_TICKS) neglectTicks++;
   } else {
     neglectTicks = 0;  // un solo cuidado la salva
@@ -248,8 +268,8 @@ void Pet::tick() {
 // newEgg() is about to wipe every field. Only the two endings the player CHOSE
 // qualify: a runaway ran off after an hour of total neglect, and letting it
 // come back on the team would remove the cost from the one ending that has any.
-// Brings a banked creature back as the live pet, frozen.
-void Pet::reviveFrom(const PartyMon &m) {
+// Brings a banked creature back as the live pet: frozen, unless its life is beside it.
+void Pet::reviveFrom(const PartyMon &m, const Life *l) {
   if (m.empty()) return;
   ceremony = CER_NONE;
   neglectTicks = 0;
@@ -262,10 +282,11 @@ void Pet::reviveFrom(const PartyMon &m) {
   trAtk = m.trAtk; trDef = m.trDef; trSpe = m.trSpe;
   for (int i = 0; i < MOVE_SLOTS; i++) moves[i] = m.moves[i];
   // its banked level expressed as an age, so level() needs no special case
-  ageMinutes = (uint32_t)(m.level ? m.level - 1 : 0) * MINUTES_PER_LEVEL;
+  setLevel(m.level > MAX_LEVEL ? MAX_LEVEL : m.level);
   lastLearnLevel = level();     // do not replay every gate it already passed
   learnQCount = 0;
-  medals = m.medals;
+  medals = m.medals & 0xFF;
+  for (int i = 0; i < 3; i++) { stars[i] = m.starsOf(i); mastery[i] = 0; }
   careMistakes = 0;
   mistakeCooldown = 0;
   sleeping = false;
@@ -277,10 +298,88 @@ void Pet::reviveFrom(const PartyMon &m) {
   hygiene = 100;
   poops = 0;
   frozen = true;
+  newMedal = 0;
+  evoPen = 0;
+  evoDeclinedLv = 0;
+  farDeclinedAge = 0;
+  goodTicks = 0;
+  owedFood = owedJoy = owedEne = owedHyg = 0;
+  eatUntil = heartUntil = 0;
+  xpToday = 0;
+  if (l) {
+    frozen = l->flags & LF_GROWN;
+    berryKnown = l->flags & LF_BERRY;
+    ageMinutes = l->age;
+    xp = l->xp;
+    xpDay = l->xpDay;
+    xpToday = l->xpToday;
+    fullness = l->full; joy = l->joy; energy = l->energy; hygiene = l->hygiene;
+    poops = l->flags >> LF_MESS & 3;
+    if (l->farWait) farDeclinedAge = ageMinutes + l->farWait * 6;
+    weight = l->weight;
+    bond = l->bond;
+    if (l->careDay == (uint16_t)lastCareDay) bondToday = l->bondToday;   // the same day's
+    careMistakes = l->mistakes;
+    evoPen = l->evoPen;
+    neglectTicks = l->neglect;
+    lastLearnLevel = l->learnLv;
+    for (int i = 0; i < 3; i++) mastery[i] = l->mastery[i];
+  }
   strncpy(nick, m.nick, sizeof(nick) - 1);
   nick[sizeof(nick) - 1] = 0;
   registerSpecies(speciesId);
   save();
+}
+
+void Pet::bankInto(PartyMon &m) const {
+  m = PartyMon();
+  m.dex = speciesId;
+  m.level = level();
+  m.ivAtk = ivAtk;
+  m.ivDef = ivDef;
+  m.ivSpe = ivSpe;
+  m.ivHp = ivHp;
+  m.trAtk = trAtk;
+  m.trDef = trDef;
+  m.trSpe = trSpe;
+  m.shiny = shiny ? 1 : 0;
+  m.setMedals(medals, stars);
+  for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = moves[i];
+  strncpy(m.nick, nick, sizeof(m.nick) - 1);
+  m.nick[sizeof(m.nick) - 1] = 0;
+}
+
+void Pet::restInto(PartyMon &m, Life &l) const {
+  bankInto(m);
+  l = Life();
+  l.age = ageMinutes;
+  l.xp = xp;
+  l.dex = speciesId;
+  l.xpDay = xpDay;
+  l.xpToday = xpToday;
+  l.careDay = lastCareDay;
+  l.full = fullness; l.joy = joy; l.energy = energy; l.hygiene = hygiene;
+  uint32_t wait = farDeclinedAge > ageMinutes ? (farDeclinedAge - ageMinutes + 5) / 6 : 0;
+  l.farWait = wait > 255 ? 255 : wait;
+  l.weight = weight;
+  l.bond = bond;
+  l.bondToday = bondToday;
+  l.mistakes = careMistakes;
+  l.evoPen = evoPen;
+  l.neglect = neglectTicks;    // resting is not a way out of being neglected
+  for (int i = 0; i < 3; i++) l.mastery[i] = mastery[i];
+  l.flags = (frozen ? LF_GROWN : 0) | (berryKnown ? LF_BERRY : 0) | (poops & 3) << LF_MESS;
+  // A move still waiting for an answer is offered again when it comes back
+  l.learnLv = lastLearnLevel;
+  for (uint8_t q = 0; q < learnQCount; q++)
+    for (uint8_t i = 0; i < learnCount(speciesId); i++) {
+      uint8_t at = learnLevel(speciesId, i);
+      if (at && learnMove(speciesId, i) == learnQueue[q] && at <= l.learnLv) l.learnLv = at - 1;
+    }
+}
+
+void Pet::did(uint8_t event, uint8_t arg) {
+  if (prefs.opened && missions.event(event, arg)) saveSoon();
 }
 
 void Pet::snapshotForParty() {
@@ -294,21 +393,7 @@ void Pet::snapshotForParty() {
   // what this depends on, so retire_test drives the real update() rather than
   // calling the two halves by hand.
   if (retireIsEarly()) return;
-  endedMon = PartyMon();
-  endedMon.dex = speciesId;
-  endedMon.level = level();
-  endedMon.medals = medals;
-  endedMon.ivAtk = ivAtk;
-  endedMon.ivDef = ivDef;
-  endedMon.ivSpe = ivSpe;
-  endedMon.ivHp = ivHp;
-  endedMon.trAtk = trAtk;
-  endedMon.trDef = trDef;
-  endedMon.trSpe = trSpe;
-  endedMon.shiny = shiny ? 1 : 0;
-  for (int i = 0; i < MOVE_SLOTS; i++) endedMon.moves[i] = moves[i];  // frozen too
-  strncpy(endedMon.nick, nick, sizeof(endedMon.nick) - 1);
-  endedMon.nick[sizeof(endedMon.nick) - 1] = 0;
+  bankInto(endedMon);
   endedKind = ceremony;
 }
 
@@ -335,6 +420,7 @@ bool Pet::saveChecked() {
   return p.getUChar("full", 255) == fullness &&
          p.isKey("dexn") && p.getShort("dexn", -2) == speciesId &&
          p.getUInt("age", ~ageMinutes) == ageMinutes &&
+         p.getUInt("xp", ~xp) == xp &&
          p.getUChar("tatk", 255) == trAtk && p.getUChar("tdef", 255) == trDef &&
          p.getUChar("tspe", 255) == trSpe &&
          p.getUShort("badg", ~badges) == badges &&
@@ -1019,6 +1105,8 @@ void Pet::hatch() {
   // vinculo a proposito: el careBonus que los empuja es el del bicho anterior.
   rollIVs();
   trAtk = trDef = trSpe = 0;
+  for (int i = 0; i < 3; i++) mastery[i] = stars[i] = 0;
+  xp = xpToday = 0;
   goodTicks = 0;
   berryKnown = false;
   bond = 0;          // vinculo, medallas y nombre son del individuo
@@ -1093,13 +1181,16 @@ void Pet::feedBerry(uint8_t color) {
   if (lovesBerry(color)) {
     fullness = clamp100(fullness + 35);
     joy = clamp100(joy + 10);
+    energy = clamp100(energy + LOVED_ENERGY);
     heartUntil = millis() + HEART_MS;  // "le encanta!"
     berryKnown = true;                 // descubierto: se muestra en la ficha
     addBond(2);
+    did(ME_LOVED);
   } else {
     fullness = clamp100(fullness + 25);
   }
   eatUntil = millis() + EAT_ANIM_MS;
+  did(ME_FEED);
   registerCare();
   saveSoon();
 }
@@ -1115,20 +1206,190 @@ void Pet::feedCandy() {
   saveSoon();
 }
 
+uint8_t Pet::drinksLeft() const {
+  if (drinkDay != dayNo()) return DRINKS_DAY + treats;
+  return treats + (drinks >= DRINKS_DAY ? 0 : DRINKS_DAY - drinks);
+}
+
+// Sleep is still the way to fill the bar: this is for one more game now.
+bool Pet::feedDrink() {
+  if (ceremony != CER_NONE || isEgg() || sleeping) return false;
+  if (!drinksLeft() || energy >= 100) return false;   // never wasted on a full bar
+  if (drinkDay != dayNo()) { drinkDay = dayNo(); drinks = 0; }
+  if (drinks < DRINKS_DAY) drinks++;     // today's first: the ones it earned keep
+  else treats--;
+  energy = clamp100(energy + DRINK_ENERGY);
+  eatUntil = millis() + EAT_ANIM_MS;
+  registerCare();
+  saveSoon();
+  return true;
+}
+
+// ---------- walking ----------
+
+// Steps as they are counted. Everything is worked out from today's total, so it
+// makes no difference whether they come one by one or a hundred at a time.
+void Pet::walk(uint16_t n) {
+  if (!n || starterPick) return;
+  if (stepDay != dayNo()) { stepDay = dayNo(); steps = 0; }
+  const uint32_t was = steps;
+  steps += n;
+  if (was < STEPS_GOAL && steps >= STEPS_GOAL) {
+    if (treats < DRINKS_DAY) treats++;
+    goalNews = true;
+    saveSoon();
+  }
+  for (uint32_t i = was / STEPS_FIND; i < steps / STEPS_FIND; i++) {
+    uint8_t what = random(2);
+    if (finds[what] >= FINDS_MAX) what ^= 1;
+    if (finds[what] < FINDS_MAX) finds[what]++;
+    saveSoon();
+  }
+  if (isEgg() || ceremony != CER_NONE) return;
+  // A result screen may be up, and it says what THAT earned
+  const uint8_t xp0 = lastXp, lvl0 = lastXpLevel;
+  const bool full0 = lastXpFull;
+  for (uint32_t i = was / STEPS_PAY; i < steps / STEPS_PAY; i++) {
+    addXp(STEPS_XP);
+    joy = clamp100(joy + STEPS_JOY);
+    saveSoon();
+  }
+  lastXp = xp0;
+  lastXpLevel = lvl0;
+  lastXpFull = full0;
+}
+
+// Its favourite, always, but it does not say which one that is.
+bool Pet::eatFind() {
+  if (!finds[0] || ceremony != CER_NONE || isEgg() || sleeping) return false;
+  finds[0]--;
+  fullness = clamp100(fullness + 35);
+  joy = clamp100(joy + 10);
+  energy = clamp100(energy + LOVED_ENERGY);
+  eatUntil = millis() + EAT_ANIM_MS;
+  registerCare();
+  saveSoon();
+  return true;
+}
+
+// ---------- experience ----------
+
+uint8_t Pet::xpLeftToday() const {
+  uint16_t used = xpUsedToday();
+  uint16_t left = used >= XP_DAY ? 0 : XP_DAY - used;
+  return left > 255 ? 255 : left;
+}
+
+uint8_t Pet::addXp(uint8_t n) {
+  lastXp = lastXpLevel = 0;
+  lastXpFull = false;
+  // A companion brought back from the party keeps the level it was banked with.
+  if (!n || isEgg() || frozen || ceremony != CER_NONE || level() >= MAX_LEVEL) return 0;
+  uint8_t left = xpLeftToday();
+  if (n > left) n = left;
+  if (!n) { lastXpFull = true; return 0; }
+  if (xpDay != dayNo()) { xpDay = dayNo(); xpToday = 0; }
+  uint8_t was = level();
+  xpToday += n;
+  xp += n;
+  lastXp = n;
+  if (level() > was) {
+    lastXpLevel = level();
+    sfxPlay(SFX_LEVEL);
+    checkMedals();
+    checkLearnGates();
+  }
+  saveSoon();
+  return n;
+}
+
+void Pet::xpText(char *out, size_t n) const {
+  out[0] = 0;
+  if (lastXpFull) snprintf(out, n, "%s", T(S_XP_DONE));
+  if (!lastXp) return;
+  int w = snprintf(out, n, "+%u XP", lastXp);
+  if (!lastXpLevel || w < 0 || (size_t)w + 2 >= n) return;
+  out[w++] = ' ';
+  out[w++] = ' ';
+  snprintf(out + w, n - w, T(S_LVL_FMT), lastXpLevel);
+}
+
+void Pet::masteryText(char *out, size_t n) const {
+  out[0] = 0;
+  if (lastStar) snprintf(out, n, "%s", T(S_NEW_STAR));
+  else if (lastTalentMax) snprintf(out, n, T(S_TALENT_FMT), lastTalentMax);
+  else if (lastMastery) snprintf(out, n, T(S_MASTERY_FMT), lastMastery);
+}
+
+void Pet::clearResult() {
+  lastXp = lastXpLevel = lastMastery = lastTalentMax = 0;
+  lastXpFull = lastStar = false;
+}
+
+// ---------- training ----------
+
+bool Pet::maxedOut(uint8_t st) const {
+  const uint8_t tr = st == 0 ? trAtk : st == 1 ? trDef : trSpe;
+  const uint8_t iv = st == 0 ? ivAtk : st == 1 ? ivDef : ivSpe;
+  return tr >= trMaxFor(iv) && iv >= 31 && stars[st] >= MAX_STARS;
+}
+
+// THE one place a stat is trained. Points raise the stat up to the maximum its IV
+// allows, at half speed for the last SLOW_TOP of them. From there on they go to
+// mastery: that raises the IV, and the maximum with it, until both are perfect,
+// and then it earns stars.
+//
+// Stars change no stat on purpose: IV 31 and training 100 are what a lucky
+// creature could always reach, so battles between two boards stay fair.
+uint8_t Pet::trainStat(uint8_t st, uint8_t pts) {
+  uint8_t &tr = st == 0 ? trAtk : st == 1 ? trDef : trSpe;
+  uint8_t &iv = st == 0 ? ivAtk : st == 1 ? ivDef : ivSpe;
+  uint8_t &m = mastery[st];
+  uint8_t rose = 0;
+  while (pts) {
+    const uint8_t cap = trMaxFor(iv);
+    if (tr < cap) {
+      const uint8_t cost = cap - tr <= SLOW_TOP ? 2 : 1;
+      tr++;
+      rose++;
+      pts = pts > cost ? pts - cost : 0;     // the last point is never lost to rounding
+      continue;
+    }
+    if (iv >= 31 && stars[st] >= MAX_STARS) break;
+    pts--;
+    m++;
+    lastMastery++;
+    if (iv < 31) {
+      if (m < MASTERY_IV) continue;
+      m = 0;
+      iv++;
+      lastTalentMax = trMaxFor(iv);
+    } else if (m >= MASTERY_STAR) {
+      m = 0;
+      stars[st]++;
+      lastStar = true;
+    }
+  }
+  return rose;
+}
+
+// What a round is worth in experience: something for finishing it, and more for
+// doing well. By what was EARNED, so a maxed stat still pays.
+static uint8_t trainXp(uint8_t gain) { return gain ? 5 + min<uint8_t>(gain, 15) : 0; }
+
 uint8_t Pet::playResult(uint8_t score) {
   if (ceremony != CER_NONE || isEgg()) return 0;
+  clearResult();
   // The ball game is DEFENCE's trainer now. It used to train SPEED, which was
   // moved to its own reaction test to stop playing being a stat grind -- and
   // that left DEF with no active trainer at all, only the slow passive tick.
   // Keeping the ball on the defensive stat fits it: you are stopping something
   // from getting past you.
-  uint8_t before = trDef;
   uint8_t gain = score / 2;
   if (gain > 18) gain = 18;          // the same per-session ceiling as the bag
-  if (gain) gain += buddyBonus;
-  uint16_t v = (uint16_t)trDef + gain;
-  trDef = v > trMaxDef() ? trMaxDef() : (uint8_t)v;
-  gain = trDef - before;
+  addXp(trainXp(gain));
+  if (gain) did(ME_TRAIN, 1);
+  if (gain) gain = trainStat(1, gain + buddyBonus);
   joy = clamp100(joy + 5 + (score > 15 ? 30 : score * 2));
   energy = dropTo(energy, 10 + score / 2, 5);
   fullness = dropTo(fullness, 5, 5);
@@ -1146,25 +1407,25 @@ uint8_t Pet::playResult(uint8_t score) {
   return gain;
 }
 
+static_assert(MED_COUNT <= 8, "PartyMon keeps the stars in the top half of medals");
+
 // saco de entrenamiento: los golpes entrenan la fuerza. Devuelve la subida.
 uint8_t Pet::rewardTraining(uint8_t amount, uint8_t &which) {
   which = 0;
+  clearResult();
   if (ceremony != CER_NONE || isEgg() || !amount) return 0;
-  // Only the stats with headroom are candidates.
+  // Only the stats with headroom are candidates. With none left, one that can
+  // still be mastered: then it returns 0 and lastMastery says what happened.
   uint8_t room[3], n = 0;
   if (trAtk < trMaxAtk()) room[n++] = 0;
   if (trDef < trMaxDef()) room[n++] = 1;
   if (trSpe < trMaxSpe()) room[n++] = 2;
-  if (!n) return 0;                     // nothing left to train
+  if (!n)
+    for (uint8_t st = 0; st < 3; st++)
+      if (!maxedOut(st)) room[n++] = st;
+  if (!n) return 0;                     // nothing left at all
   which = room[random(n)];
-  uint8_t before, capped;
-  switch (which) {
-    case 0: before = trAtk; capped = trMaxAtk(); trAtk = (uint8_t)min<uint16_t>(before + amount, capped); amount = trAtk - before; break;
-    case 1: before = trDef; capped = trMaxDef(); trDef = (uint8_t)min<uint16_t>(before + amount, capped); amount = trDef - before; break;
-    default: before = trSpe; capped = trMaxSpe(); trSpe = (uint8_t)min<uint16_t>(before + amount, capped); amount = trSpe - before; break;
-  }
-  // The IV-bound ceiling is never crossed: a mediocre individual not reaching
-  // as far is the whole point of trMaxFor().
+  amount = trainStat(which, amount);
   saveSoon();
   return amount;
 }
@@ -1172,7 +1433,8 @@ uint8_t Pet::rewardTraining(uint8_t amount, uint8_t &which) {
 uint8_t Pet::miniWorth(uint8_t kind, uint8_t game, uint16_t score) {
   // points per unit differ because the games score so differently: in order,
   // rounds, berries, right answers, rhythm points, mazes, hurdles; then fish,
-  // pairs, rocks dodged, treasures, points on the target, coins, Digletts
+  // pairs, rocks dodged, treasures, points on the target, coins, Digletts; and the
+  // later ones by their number in MiniGame
   if (!score) return 0;
   int s = score;
   if (kind == 3) return min(30, 6 + (game < 6 ? 3 * s : s));
@@ -1184,6 +1446,14 @@ uint8_t Pet::miniWorth(uint8_t kind, uint8_t game, uint16_t score) {
     case 8: s /= 5; break;
     case 9: s /= 5; break;
     case 12: s /= 4; break;
+    case 5: s /= 3; break;
+    case 13: s = s * 2 / 3; break;
+    case 15: s /= 3; break;
+    case 16: case 17: s /= 4; break;
+    case 20: s /= 10; break;
+    case 24: s /= 5; break;
+    case 25: s /= 3; break;
+    case 29: s /= 8; break;
     default: s /= 2;
   }
   return min(9, s);
@@ -1191,18 +1461,16 @@ uint8_t Pet::miniWorth(uint8_t kind, uint8_t game, uint16_t score) {
 
 uint8_t Pet::playMini(uint8_t game, uint8_t kind, uint16_t score) {
   if (ceremony != CER_NONE || isEgg() || game >= MINI_GAMES) return 0;
+  clearResult();
   if (!score) return 0;              // opening one and walking out is worth nothing
   uint8_t gain = miniWorth(kind, game, score);
+  addXp(5 + (kind == 3 ? gain / 3 : gain));
+  did(ME_MINI, game);
   if (kind == 3) {
     joy = clamp100(joy + gain);
     energy = dropTo(energy, 3, 5);
   } else {
-    if (gain) gain += buddyBonus;
-    uint8_t &tr = kind == 0 ? trAtk : kind == 1 ? trSpe : trDef;
-    uint8_t cap = kind == 0 ? trMaxAtk() : kind == 1 ? trMaxSpe() : trMaxDef();
-    uint8_t room = tr < cap ? cap - tr : 0;
-    if (gain > room) gain = room;
-    tr += gain;
+    if (gain) gain = trainStat(kind == 0 ? 0 : kind == 1 ? 2 : 1, gain + buddyBonus);
     joy = clamp100(joy + 4);
     energy = dropTo(energy, 6, 5);
     fullness = dropTo(fullness, 3, 5);
@@ -1217,13 +1485,11 @@ uint8_t Pet::playMini(uint8_t game, uint8_t kind, uint16_t score) {
 
 uint8_t Pet::trainSpeed(uint16_t hits) {
   if (ceremony != CER_NONE || isEgg()) return 0;
-  uint8_t gain = hits / 2;          // ~2 reactions = 1 point
-  if (gain > 18) gain = 18;         // same per-session ceiling as the bag
-  if (gain) gain += buddyBonus;
-  uint8_t before = trSpe;
-  uint8_t v = trSpe + gain;
-  trSpe = v > trMaxSpe() ? trMaxSpe() : v;   // el IV pone el techo
-  gain = trSpe - before;
+  clearResult();
+  uint8_t gain = min<uint16_t>(hits / 2, 18);   // ~2 reactions = 1 point; same ceiling as the bag
+  addXp(trainXp(gain));
+  if (gain) did(ME_TRAIN, 2);
+  if (gain) gain = trainStat(2, gain + buddyBonus);
   energy = dropTo(energy, 10, 5);
   fullness = dropTo(fullness, 4, 5);
   int burn = (int)weight - hits / 2;
@@ -1242,13 +1508,11 @@ uint8_t Pet::trainSpeed(uint16_t hits) {
 
 uint8_t Pet::trainStrength(uint16_t hits) {
   if (ceremony != CER_NONE || isEgg()) return 0;
-  uint8_t gain = hits / 4;          // ~4 golpes = 1 punto de entrenamiento
-  if (gain > 18) gain = 18;         // tope por sesion: la FUE se forja a fuego lento
-  if (gain) gain += buddyBonus;
-  uint8_t before = trAtk;
-  uint8_t v = trAtk + gain;
-  trAtk = v > trMaxAtk() ? trMaxAtk() : v;  // el IV pone el techo
-  gain = trAtk - before;            // lo que de verdad subio (puede topar)
+  clearResult();
+  uint8_t gain = min<uint16_t>(hits / 4, 18);   // ~4 golpes = 1 punto, con tope por sesion
+  addXp(trainXp(gain));
+  if (gain) did(ME_TRAIN, 0);
+  if (gain) gain = trainStat(0, gain + buddyBonus);   // lo que de verdad subio
   energy = dropTo(energy, 12, 5);   // cansa
   fullness = dropTo(fullness, 5, 5);
   int burn = (int)weight - hits / 3;  // tambien quema peso
@@ -1355,6 +1619,7 @@ void Pet::caress() {
   joy = clamp100(joy + 5);
   heartUntil = millis() + HEART_MS;
   addBond(1);
+  did(ME_PET);
   registerCare();
 }
 
@@ -1377,6 +1642,7 @@ void Pet::save() {
   // NVS namespace with the real creature, so letting it write means it
   // OVERWRITES the player's pet. See the note on `opened` in pet.h.
   if (!prefs.opened) return;
+  SaveTxn txn;
   ticksSinceSave = 0;
   pendingSave = false;
   saveAsked = false;
@@ -1420,6 +1686,18 @@ void Pet::save() {
   prefs.putBool("rtpn", retirePending);
   prefs.putBytes("dexsh", dexShinyReg, sizeof(dexShinyReg));
   prefs.putUInt("age", ageMinutes);
+  prefs.putUInt("xp", xp);
+  prefs.putUInt("fard", farDeclinedAge);
+  prefs.putUShort("xpt", xpToday);
+  prefs.putUInt("xpd", xpDay);
+  prefs.putBytes("mast", mastery, sizeof(mastery));
+  prefs.putBytes("star", stars, sizeof(stars));
+  prefs.putUChar("drk", drinks);
+  prefs.putUInt("drkd", drinkDay);
+  prefs.putUInt("stp", steps);
+  prefs.putUInt("stpd", stepDay);
+  prefs.putUChar("trt", treats);
+  prefs.putBytes("find", finds, sizeof(finds));
   prefs.putShort("dexn", speciesId);
   prefs.putShort("eggT2", eggTarget);
   prefs.putUChar("crack", eggTaps);
@@ -1440,9 +1718,24 @@ void Pet::save() {
   prefs.putUShort("qhi", spdHi);
   prefs.putBytes("mghi", miniHi, sizeof(miniHi));
   prefs.putString("nick", nick);
+  // With a full party and box, the one that just retired waits for the player to
+  // choose. It used to wait in RAM only: switch off there and it was gone.
+  if (endedKind != CER_NONE) {
+    prefs.putBytes("endm", &endedMon, sizeof(endedMon));
+    prefs.putUChar("endk", endedKind);
+  } else if (prefs.isKey("endk")) {
+    prefs.remove("endk");
+    prefs.remove("endm");
+  }
 }
 
 void Pet::load() {
+  endedMon = PartyMon();
+  endedKind = prefs.getUChar("endk", CER_NONE);
+  if (prefs.getBytesLength("endm") == sizeof(endedMon))
+    prefs.getBytes("endm", &endedMon, sizeof(endedMon));
+  endedMon.nick[sizeof(endedMon.nick) - 1] = 0;
+  if (endedMon.dex < 1 || endedMon.dex > DEX_COUNT) endedKind = CER_NONE;
   fullness = prefs.getUChar("full", 80);
   joy = prefs.getUChar("joy", 80);
   energy = prefs.getUChar("ene", 80);
@@ -1479,6 +1772,21 @@ void Pet::load() {
   retirePending = prefs.getBool("rtpn", false);
   loadBlob(prefs, "dexsh", dexShinyReg, sizeof(dexShinyReg));
   ageMinutes = prefs.getUInt("age", 0);
+  // None of these exist in a save from Duo 1.0 or before, and zero is right for
+  // all of them: the level it had is all from age, so it stays what it was.
+  xp = prefs.getUInt("xp", 0);
+  farDeclinedAge = prefs.getUInt("fard", 0);
+  xpToday = prefs.getUShort("xpt", 0);
+  xpDay = prefs.getUInt("xpd", 0);
+  loadBlob(prefs, "mast", mastery, sizeof(mastery));
+  loadBlob(prefs, "star", stars, sizeof(stars));
+  for (uint8_t &st : stars) if (st > MAX_STARS) st = MAX_STARS;
+  drinks = prefs.getUChar("drk", 0);
+  drinkDay = prefs.getUInt("drkd", 0);
+  steps = prefs.getUInt("stp", 0);
+  stepDay = prefs.getUInt("stpd", 0);
+  treats = prefs.getUChar("trt", 0);
+  loadBlob(prefs, "find", finds, sizeof(finds));
   if (prefs.isKey("dexn")) {
     speciesId = prefs.getShort("dexn", -1);
     eggTarget = prefs.getShort("eggT2", 4);

@@ -4,6 +4,12 @@
 // RTC PCF85063: hora persistente mientras la placa tenga alimentacion
 bool rtcBegin();
 uint32_t rtcEpoch();             // segundos unix; 0 si el RTC no es valido
+enum RtcState : uint8_t {
+  RTC_GONE = 0,    // no chip, or it does not answer: says nothing about the time
+  RTC_STOPPED,     // it answers, and it lost its power since it was set
+  RTC_RUNNING,
+};
+RtcState rtcRead(uint32_t *e);
 void rtcSetEpoch(uint32_t e);
 
 // PMU AXP2101: estado de la bateria
@@ -17,3 +23,5 @@ bool usbPresent();
 // la pulsacion corta la captura el firmware (pantalla on/off)
 void pwrSetup();
 bool pwrShortPressed();  // sondear en el loop
+bool pwrHeld();          // held 1.5 s, so 2.5 s from switching off; once each time.
+                         // Seen by pwrShortPressed(), so ask after it

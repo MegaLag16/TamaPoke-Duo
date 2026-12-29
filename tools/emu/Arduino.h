@@ -113,6 +113,7 @@ struct FakeSerial {
   template <typename... A> void printf(const char *f, A... a) { std::printf(f, a...); fflush(stdout); }
   void println(const char *s = "") { std::printf("%s\n", s); fflush(stdout); }
   void println(int v) { std::printf("%d\n", v); fflush(stdout); }
+  size_t write(const uint8_t *p, size_t n) { return fwrite(p, 1, n, stdout); }
   void print(const char *s) { std::printf("%s", s); fflush(stdout); }
 };
 extern FakeSerial Serial;

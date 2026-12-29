@@ -1,5 +1,8 @@
 #include "minigames.h"
 #include "mgkit.h"
+#include "mgstate.h"
+#include "mgtext.h"
+#include "mic.h"
 #include "pin_config.h"
 #include <Arduino.h>
 #include <Preferences.h>
@@ -864,6 +867,7 @@ static void mazeSense() {
     mgSteer.tilting = false;       // the sensor has gone: the finger takes over
     mgSteer.tx = mgSteer.ty = 0;
     if (mg.game == MG_SURF) mgSur.tx = mgSur.x;      // stay put until it lands
+    if (mg.game == MG_BRICK) mgBrick.tx = mgBrick.x;
   }
 }
 static void mazeDrag(int16_t x, int16_t y) {
@@ -954,46 +958,65 @@ static void tiltStore() {
 }
 
 // ---------- hurdles ----------
-#define RUN_MS 30000
+// No clock: it goes on, faster every ten hurdles, until the third heart is gone.
 #define RUN_X 142
 #define RUN_GY 356
+const char *const mk::HEART[16] = {
+  "................","................","...RRR....RRR...","..RrrrR..RrrrR..",".RrwwrrRRrrrrrR.",".RrwrrrrrrrrrrR.",".RrrrrrrrrrrrrR.","..RrrrrrrrrrrR..",
+  "...RrrrrrrrrR...","....RrrrrrrR....",".....RrrrrR.....","......RrrR......",".......RR.......","................","................","................" };
 static void runStart() {
   mgRun = MgRun();
-  mgRun.v = 0.19f;
+  mgRun.v = 0.25f;
   mgRun.next = 520;
   mgRun.dustMs = 999;
-  mg.left = RUN_MS;
   mg.lives = 3;
 }
 static void runTouch() {
   if (mgRun.y > 0 || mgRun.stun > 300) return;
   mgRun.vy = 0.72f;
+  mgRun.held = true;
   sfxPlay(SFX_JUMP);
 }
 static void runUpdate(int dt) {
   MgRun &r = mgRun;
-  if ((mg.left -= dt) <= 0) { mg.over = true; return; }
+  if (r.cheer > 0) r.cheer -= dt;
   r.stun -= dt;
   r.dustMs += dt;
-  r.v = min(0.36f, r.v + dt * 0.0000065f);
+  int lv = mg.score / 10;
+  float want = min(0.95f, 0.27f + lv * 0.045f);
+  if (r.v < want) r.v = min(want, r.v + dt * 0.00003f);
   r.x += (r.stun > 0 ? r.v * 0.45f : r.v) * dt;
   if (r.y > 0 || r.vy > 0) {
+    if (!r.held && r.y > 24 && r.vy > 0.36f) r.vy = 0.36f;    // let go early: a short hop
     r.y += r.vy * dt;
     r.vy -= 0.0021f * dt;
     if (r.y <= 0) { r.y = r.vy = 0; r.dustX = r.x + RUN_X; r.dustMs = 0; }
   }
   if (r.x + 420 > r.next) {
-    for (MgHurdle &h : r.h) {
-      if (h.on) continue;
-      h = { r.next + 100, true, false, false, mg.score > 3 && random(10) < 3 };
-      break;
+    int kind = mg.score > 14 && random(10) < 3 ? 2 : mg.score > 4 && random(10) < 3 ? 1 : 0;
+    for (int k = 0; k < (kind == 2 ? 2 : 1); k++)         // 1 tall, 2 a pair
+      for (MgHurdle &h : r.h) {
+        if (h.on) continue;
+        h = { r.next + 100 + k * 58, true, false, false, kind == 1 };
+        break;
+      }
+    float gap = r.v * (max(740, 1130 - lv * 45) + random(480)) + (kind == 2 ? 58 : 0);
+    // every twenty hurdles, a lost heart can be won back in mid-air
+    if (mg.lives < 3 && !r.heartOn && mg.score >= r.lastHeart + 20) {
+      r.heartOn = true; r.lastHeart = mg.score; gap = max(gap, r.v * 1900);
+      r.heart = r.next + 100 + gap / 2;
     }
-    r.next += 300 + random(170) + r.v * 260;
+    r.next += gap;
+  }
+  if (r.heartOn) {
+    float d = r.heart - r.x - RUN_X;
+    if (fabsf(d) < 34 && r.y > 36) { r.heartOn = false; if (mg.lives < 3) mg.lives++; sfxPlay(SFX_LEVEL); }
+    else if (d < -200) r.heartOn = false;
   }
   for (MgHurdle &h : r.h) {
     if (!h.on) continue;
     float d = h.x - r.x - RUN_X;
-    if (!h.done && fabsf(d) < 24 && r.y < (h.tall ? 52 : 40)) {
+    if (!h.done && fabsf(d) < min(24.0f, r.v * 60) && r.y < (h.tall ? 76 : 40)) {
       h.done = h.hit = true;
       r.stun = 650;
       sfxPlay(SFX_HIT);
@@ -1001,13 +1024,14 @@ static void runUpdate(int dt) {
     } else if (!h.done && d < -26) {
       h.done = true;
       mg.score++;
-      sfxPlay(SFX_TAP);
+      if (mg.score % 10 == 0) { r.cheer = 1100; sfxPlay(SFX_LEVEL); }
+      else sfxPlay(SFX_TAP);
     }
     if (h.x - r.x < -60) h.on = false;
   }
 }
 static void runHurdle(const MgHurdle &h) {
-  int a = (int)(h.x - mgRun.x), H = h.tall ? 58 : 44;
+  int a = (int)(h.x - mgRun.x), H = h.tall ? 84 : 44;
   if (h.hit) {
     rect(a - 26, RUN_GY + 4, 60, 8, UI_WHITE);
     rect(a - 10, RUN_GY + 4, 14, 8, UI_BAR_BAD);
@@ -1022,7 +1046,11 @@ static void runDraw(uint32_t now) {
   static const uint16_t SHIRT[6] = { PINK, RGB(0xffd95e), BLUE, RGB(0x8fd6b4), ORANGE, RGB(0xd8dcf0) };
   static const char CUP[] = "TAMAPOKE CUP";
   MgRun &r = mgRun;
-  sky(DAY_TOP, DAY_BOT, 178);
+  // morning, sunset, night, and round again: thirty hurdles each
+  static const uint16_t TOP[3] = { DAY_TOP, RGB(0x5c4a8c), RGB(0x0f1536) }, BOT[3] = { DAY_BOT, RGB(0xffa56e), RGB(0x36427c) };
+  int day = mg.score / 30 % 3;
+  sky(TOP[day], BOT[day], 178);
+  if (day == 2) for (int i = 0; i < 14; i++) rect(60 + i * 83 % 350, 40 + i * 47 % 120, 3, 3, UI_WHITE);
   rect(0, 178, W, 92, RGB(0x4f5a78));
   int o = (int)(r.x * 0.35f);
   for (int row = 0; row < 4; row++)
@@ -1054,26 +1082,40 @@ static void runDraw(uint32_t now) {
   drawMe(r.stun > 0 ? PMD_HURT : PMD_WALKR, RUN_X, RUN_GY + 14 - (int)r.y,
          r.y > 0 ? 190 : now * 9 / 5, 110, 84, 3);
   for (const MgHurdle &h : r.h) if (h.on && h.x - r.x <= RUN_X) runHurdle(h);
+  if (r.heartOn && r.heart - r.x < W) icon(mk::HEART, (int)(r.heart - r.x) - 16, RUN_GY - 118 + (int)(sinf(now / 200.0f) * 5), 2);
   if (r.dustMs < 350)
     for (int k = -1; k < 2; k += 2)
       circ((int)(r.dustX - r.x) + k * (14 + r.dustMs / 14), RUN_GY + 10, 5 - r.dustMs / 90, RGB(0xf3d8c8));
-  cnum(mg.score, 30, 4, UI_INK);
+  uint16_t ink = day ? UI_WHITE : UI_INK;
+  cnum(mg.score, 30, 4, ink);
   hearts(mg.lives, 78);
-  bar(96, (float)mg.left / RUN_MS);
-  if (mg.left > RUN_MS - 3500) ctext(T(S_MG_JUMP), 398, 2, UI_WHITE);
+  bar(96, (mg.score % 10) / 10.0f);             // how close the next speed is
+  if (r.cheer > 0) ctext(mgT(MT_FASTER), 132, 4, day ? GOLD : UI_BAR_BAD);
+  else if (pet.miniHi[MG_HURDLES] && mg.score > pet.miniHi[MG_HURDLES] && mg.score < pet.miniHi[MG_HURDLES] + 4) ctext(T(S_NEW_RECORD), 136, 3, day ? GOLD : UI_BAR_BAD);
+  if (now - mg.t0 < 5000) { ctext(mgT(MT_RUN_TAP), 392, 2, UI_WHITE); ctext(mgT(MT_RUN_HOLD), 414, 2, UI_WHITE); }
 }
 
 // ---------- opening, closing, scoring ----------
 static const uint8_t KIND[MG_COUNT] = {        // STR, SPD, DEF, JOY
   3, 2, 3, 0, 2, 1,
   2, 3, 1, 0, 0, 3, 1,
+  1, 2, 0, 0, 0, 0, 0,
+  0, 3, 2, 3, 0, 1, 3, 2, 3,
+  1,
 };
 static_assert(MG_COUNT == MINI_GAMES, "Pet keeps one record for each game");
 static uint8_t page = 0;               // of the picker; it stays where the player left it
 static const char *gameName(int g) {
+  if (g >= MG_CAVE) return mgT((MgText)(MT_N_CAVE + g - MG_CAVE));
   return T((StrId)(g < MG_FISH ? S_MG_N0 + g : S_MG_N6 + g - MG_FISH));
 }
-static bool tilts(uint8_t g) { return g == MG_MAZE || g == MG_SURF; }
+static bool hears(uint8_t g) { return g >= MG_CAVE && g < MG_PIN; }
+static bool tilts(uint8_t g) { return g == MG_MAZE || g == MG_SURF || g == MG_BRICK; }
+// Those whose pieces are pictures on the card: without it there is nothing to play with.
+static bool needsCard(uint8_t g) {
+  return g == MG_WHO || g == MG_CAVE || g == MG_BOMB || g == MG_STACK || g == MG_SAFARI ||
+         g == MG_FLY || g == MG_DITTO || g == MG_SHELL;
+}
 static const char *kindName(uint8_t k) {
   return T(k == 0 ? S_MG_STR : k == 1 ? S_STAT_SPE : k == 2 ? S_STAT_DEF : S_BAR_JOY);
 }
@@ -1084,6 +1126,7 @@ uint8_t mgPhase() { return mg.phase; }
 static void tidy() {
   audioMusic(MUS_NONE);
   imuEnd();
+  micEnd();
   whoMon.unload();
   whoFit.of = petFit.of = nullptr;
   if (bg) { free(bg); bg = nullptr; }
@@ -1101,7 +1144,13 @@ void mgTile(int g, int &x, int &y, int &h) {
     h = 124;
     return;
   }
-  int i = g - MG_FISH, row = i < 2 ? 0 : i < 5 ? 1 : 2;
+  if (g >= MG_SHELL) {
+    x = 50 + (g - MG_SHELL) * 124;
+    y = 172;
+    h = 124;
+    return;
+  }
+  int i = g - (g >= MG_PIN ? MG_PIN : g >= MG_CAVE ? MG_CAVE : MG_FISH), row = i < 2 ? 0 : i < 5 ? 1 : 2;
   x = row == 1 ? 50 + (i - 2) * 124 : 112 + (row ? i - 5 : i) * 124;
   y = 96 + row * 96;
   h = 90;
@@ -1111,12 +1160,18 @@ void mgClose() {
   mg = MgCommon();
 }
 
+// Four of the games have no clock and wait for the player. Playing keeps the screen
+// lit, so a board put down in the middle of one has to stop by itself.
+#define IDLE_MS 60000
+static uint32_t touchedAt = 0;
+static bool waits(uint8_t g) { return g == MG_FLIP || g == MG_STACK || g == MG_FLY || g == MG_SHELL; }
+
 static void beginRound() {
   uint32_t now = millis();
   mg.score = mg.gain = 0;
   mg.over = mg.newHi = false;
   mg.frames = 0;
-  mg.t0 = mg.last = now;
+  mg.t0 = mg.last = touchedAt = now;
   for (MgPop &p : pops) p.on = false;
   switch (mg.game) {
     case MG_PATTERN: patStart(); break;
@@ -1137,11 +1192,18 @@ bool mgStart(uint8_t game) {
   mg.game = game;
   page = MG_PAGE_OF(game);
   mg.phase = MGP_PICK;            // where a refusal leaves us
+  if (needsCard(game) && !sdReady) return false;
   if (game == MG_WHO || game == MG_MAZE) {
     bg = (uint16_t *)ps_malloc((size_t)W * W * 2);
     if (!bg) { Serial.println("mini game: no memory"); return false; }
   }
   if (game == MG_WHO && !whoStart()) { tidy(); return false; }
+  if (hears(game)) {
+    micReadyStart(micBegin(true));       // with no microphone it opens to say so
+    mg.phase = MGP_HEAR;
+    mg.t0 = mg.last = millis();
+    return true;
+  }
   if (tilts(game)) {
     mgSteer = MgSteer();
     mgSteer.tilting = imuBegin();
@@ -1177,8 +1239,9 @@ void mgTouch(const TouchEv &e) {
   static int16_t x0, y0;
   static uint32_t t0;
   static bool down = false;
+  touchedAt = millis();
   if (e.kind == TouchEv::DOWN) { x0 = e.x; y0 = e.y; t0 = e.t; down = true; }
-  bool drags = (mg.game == MG_MAZE && !mgSteer.tilting) || mg.game == MG_ROCK;
+  bool drags = (mg.game == MG_MAZE && !mgSteer.tilting) || mg.game == MG_ROCK || mg.game == MG_CAVE || mg.game == MG_SLICE;
   if (e.kind == TouchEv::UP) {
     // Leaving early keeps what was earned. Steering the maze by finger and rubbing
     // a rock are made of vertical slides, so there it has to start at the very
@@ -1187,6 +1250,7 @@ void mgTouch(const TouchEv &e) {
     if (down && abs(e.y - y0) > 100 && abs(e.x - x0) < 70 && e.t - t0 < 700 &&
         (!drags || y0 < 40 || y0 > 426)) mg.over = true, mg.overAt = 1;
     down = false;
+    mgRun.held = false;
     if (mg.game == MG_MAZE && drags) mgSteer.tx = mgSteer.ty = 0;
     if (mg.game >= MG_FISH && !mg.over) MG_MORE[mg.game - MG_FISH].touch(e);
     return;
@@ -1243,6 +1307,9 @@ void mgTap(int16_t x, int16_t y) {
       mgTilt.right = { 0, 0, 0 };        // learn it again
       if (mgTilt.setLevel(mzUp)) { mg.phase = MGP_LEARN; mzHold = 0; }
     }
+  } else if (mg.phase == MGP_HEAR) {
+    if (micReadyTap(x, y)) { micReadyDone(); beginRound(); }
+    else if (micReadyFailed()) mgOpenPicker();
   } else if (mg.phase == MGP_RESULT) {
     if (millis() - mg.t0 < 700) return;  // still tapping along to the game
     if (inBox(x, y, MG_AGAIN_X, MG_BTN_Y - 6, MG_BTN_W, MG_BTN_H + 14)) {
@@ -1272,10 +1339,10 @@ static void drawPicker() {
     int x, y, h;
     mgTile(i, x, y, h);
     bool tall = h > 100;
-    bool shut = i == MG_WHO && !sdReady;       // its pictures are all on the card
+    bool shut = needsCard(i) && !sdReady;
     gfx->fillRoundRect(x, y, MG_TILE_W, h, 14, shut ? UI_TRACK : UI_WHITE);
     gfx->drawRoundRect(x, y, MG_TILE_W, h, 14, UI_INK);
-    if (tall) icon(IC[i], x + 37, y + 12, 3);
+    if (tall) icon(i < MG_FISH ? IC[i] : MG_MORE_ICON[i - MG_FISH], x + 37, y + 12, 3);
     else icon(MG_MORE_ICON[i - MG_FISH], x + 43, y + 6, 2);
     ctext(gameName(i), y + (tall ? 68 : 42), 2, UI_INK, x + 60);
     const char *k = shut ? "SD" : kindName(KIND[i]);
@@ -1291,8 +1358,8 @@ static void drawPicker() {
     for (int i = 0; i < 12; i++) rect(r ? x + 20 + i : x + 31 - i, y + 10 + i, 2, 24 - 2 * i, UI_INK);
   }
   for (int i = 0; i < MG_PAGES; i++)
-    if (i == page) circ(C - 9 + i * 18, 432, 5, UI_INK);
-    else ring(C - 9 + i * 18, 432, 5, 1, UI_INK);
+    if (i == page) circ(C - 36 + i * 18, 432, 5, UI_INK);
+    else ring(C - 36 + i * 18, 432, 5, 1, UI_INK);
 }
 
 static void drawReady() {
@@ -1337,14 +1404,19 @@ static void drawResult(uint32_t now) {
   rect(0, 376, W, 90, GRASS);
   snprintf(s, sizeof(s), T(S_SCORE_FMT), mg.score);
   ctext(s, 84, strlen(s) > 13 ? 3 : 4, UI_INK);
-  if (mg.gain) {
+  if (pet.lastStar || pet.lastTalentMax || (!mg.gain && pet.lastMastery)) {
+    pet.masteryText(s, sizeof(s));
+    ctext(s, 136, 3, RGB(0xb53224));
+  } else if (mg.gain) {
     snprintf(s, sizeof(s), T(S_WIN_TRAIN_FMT), kindName(KIND[mg.game]), mg.gain);
     ctext(s, 136, 3, RGB(0xb53224));
   } else if (Pet::miniWorth(KIND[mg.game], mg.game, mg.score)) ctext(T(S_WIN_MAXED), 142, 2, UI_INK);
   if (mg.newHi) snprintf(s, sizeof(s), "%s", T(S_NEW_RECORD));
   else snprintf(s, sizeof(s), T(S_RECORD_FMT), pet.miniHi[mg.game]);
-  ctext(s, 176, 2, UI_INK);
-  drawMe(PMD_POSE, C, 374, now, 190, 160, 4);
+  ctext(s, 170, 2, UI_INK);
+  pet.xpText(s, sizeof(s));
+  ctext(s, 194, 2, UI_INK);
+  drawMe(PMD_POSE, C, 374, now, 190, 158, 4);
   button(T(S_LAN_REMATCH), MG_AGAIN_X, MG_BTN_Y, MG_BTN_W, MG_BTN_H, UI_BAR_WARN);
   button(T(S_MG_BACK), MG_BACK_X, MG_BTN_Y, MG_BTN_W, MG_BTN_H, UI_WHITE);
 }
@@ -1362,6 +1434,7 @@ void mgRender() {
   if (mg.phase == MGP_LEARN) learnUpdate(dt);
   if (mg.phase == MGP_PLAY) {
     mg.frames++;
+    if (waits(mg.game) && !mg.over && now - touchedAt > IDLE_MS) mg.over = true, mg.overAt = 1;
     stepPops(dt);
     if (mg.game == MG_RHYTHM && !mg.over) rhyUpdate(now, dt);
     else
@@ -1394,6 +1467,7 @@ void mgRender() {
     }
   } else if (mg.phase == MGP_RESULT) drawResult(now);
   else if (mg.phase == MGP_PICK) drawPicker();
+  else if (mg.phase == MGP_HEAR) micReadyDraw(now, gameName(mg.game), MG_MORE_ICON[mg.game - MG_FISH], mg.game);
   else drawReady();
   gfx->flush();
 }

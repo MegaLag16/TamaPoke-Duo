@@ -56,7 +56,10 @@ int main(){
     liveMinutes(p, 13, 120);
     printf("      two hours face-down at 13:00: food=%u joy=%u hyg=%u\n",
            p.fullness, p.joy, p.hygiene);
-    ck(p.fullness == 0, "it still gets hungry with the screen off during the day");
+    ck(p.fullness < 75, "it still gets hungry with the screen off during the day");
+    liveMinutes(p, 13, 600);
+    ck(p.fullness == SCREEN_OFF_FLOOR && p.joy == SCREEN_OFF_FLOOR && p.hygiene == SCREEN_OFF_FLOOR,
+       "but nothing goes under the screen-off floor");
   }
 
   // --- THE NIGHT: screen off after midnight and it sleeps
@@ -81,7 +84,7 @@ int main(){
     p.setScreenOff(true);
     liveMinutes(p, 20, 120);             // 20:00 -> 22:00, screen off
     ck(!p.sleeping, "screen off at 20:00 does not sleep it");
-    ck(p.fullness == 0, "and the evening drains like any other hour");
+    ck(p.fullness < 75, "and the evening drains like any other hour");
   }
 
   // --- THE ONE THAT MATTERS: the whole night costs nothing
@@ -138,7 +141,7 @@ int main(){
   // --- total neglect while AWAKE still ends badly: the teeth are still there
   {
     Pet p; fresh(p, 9);
-    liveMinutes(p, 9, 170);
+    liveMinutes(p, 9, 6 * 60);
     ck(!p.sleeping, "ignored all day, still awake");
     ck(p.canRunawayNow(), "and genuine neglect still makes it ready to leave");
   }

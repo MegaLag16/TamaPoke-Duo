@@ -175,17 +175,6 @@ static void head(bool lives, int32_t whole, uint16_t c = UI_INK) {
   if (lives) hearts(mg.lives, 78);
   bar(lives ? 96 : 72, (float)mg.left / whole);
 }
-static bool landed(const TouchEv &e) { return e.kind == TouchEv::DOWN || e.kind == TouchEv::LAND; }
-static bool ticked(int dt) {       // false: time is up
-  if ((mg.left -= dt) > 0) return true;
-  mg.over = true;
-  return false;
-}
-static void loseLife() {
-  sfxPlay(SFX_HIT);
-  if (mg.lives && --mg.lives == 0) mg.over = true;
-}
-
 // ---------- fishing ----------
 #define FIS_MS 60000
 #define FIS_BITE_MS 850
@@ -1136,6 +1125,9 @@ static void whaDraw(uint32_t now) {
   drawPops(UI_INK);
 }
 
+extern const MgGame MIC_CAVE, MIC_EMBER, MIC_BOARD, MIC_TUG, MIC_BOMB, MIC_ROAR, MIC_SLIDE;
+extern const MgGame TOU_PIN, TOU_FLIP, TOU_STACK, TOU_SAFARI, TOU_SLICE, TOU_FLY, TOU_DITTO, TOU_SHELL, TOU_WIRE;
+extern const MgGame TILT_BRICK;
 const MgGame MG_MORE[MG_COUNT - MG_FISH] = {
   { fisStart, fisStep, fisDraw, fisTouch },
   { matStart, matStep, matDraw, matTouch },
@@ -1144,6 +1136,9 @@ const MgGame MG_MORE[MG_COUNT - MG_FISH] = {
   { tosStart, tosStep, tosDraw, tosTouch },
   { sloStart, sloStep, sloDraw, sloTouch },
   { whaStart, whaStep, whaDraw, whaTouch },
+  MIC_CAVE, MIC_EMBER, MIC_BOARD, MIC_TUG, MIC_BOMB, MIC_ROAR, MIC_SLIDE,
+  TOU_PIN, TOU_FLIP, TOU_STACK, TOU_SAFARI, TOU_SLICE, TOU_FLY, TOU_DITTO, TOU_SHELL, TOU_WIRE,
+  TILT_BRICK,
 };
 
 // ---------- their pictures in the picker ----------
@@ -1237,6 +1232,7 @@ static const char *const IC_MOLE[16] = {
   "................",
   "................",
 };
+extern const char *const IC_BAT[16], *const IC_PLANK[16], *const IC_ROPE[16], *const IC_BOOM[16], *const IC_ROARI[16], *const IC_BOULD[16], *const IC_SLICE[16], *const IC_FLY[16], *const IC_DITTO[16], *const IC_SHELL[16], *const IC_WIRE[16], *const IC_PIN[16], *const IC_FLIP[16], *const IC_STACK[16], *const IC_CAM[16], *const IC_FLAMEI[16], *const IC_BRICK[16];
 const char *const *const MG_MORE_ICON[MG_COUNT - MG_FISH] = {
-  IC_FISHY, IC_CARDS, IC_WAVE, IC_ROCK, IC_AIM, IC_SEVEN, IC_MOLE,
+  IC_FISHY, IC_CARDS, IC_WAVE, IC_ROCK, IC_AIM, IC_SEVEN, IC_MOLE, IC_BAT, IC_FLAMEI, IC_PLANK, IC_ROPE, IC_BOOM, IC_ROARI, IC_BOULD, IC_PIN, IC_FLIP, IC_STACK, IC_CAM, IC_SLICE, IC_FLY, IC_DITTO, IC_SHELL, IC_WIRE, IC_BRICK,
 };

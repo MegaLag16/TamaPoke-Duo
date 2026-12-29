@@ -2,7 +2,8 @@
 
 **About the version numbers below.** Development ran as v3.12 to v3.23 on top of
 DylanPDao's v3.11. The public release starts over at **1.0**, which is v3.23 plus the
-new name, so "v3.23" in these notes means "before 1.0". The save namespace is still
+new name, so "v3.23" in these notes means "before 1.0". **1.1** is everything
+under the headings marked "after Duo 1.0". The save namespace is still
 `tamapoke` and `LINK_PROTO` did not change: renaming either would lose saves or stop
 boards from pairing. The sketch file must be named like its folder, `TamaPoke-Duo`.
 The flashing page lives in `docs/` (GitHub Pages cannot serve `web/`).
@@ -27,19 +28,26 @@ Personal, non-commercial fan project. Code MIT; sprites CC BY-NC (PMD SpriteColl
 | `audio.cpp/.h` | ES8311 codec over I2S |
 | `audioseq.cpp/.h` | Which note or effect sounds when; no Arduino dependency |
 | `rtcbat.cpp/.h` | PCF85063 RTC + AXP2101 battery/PMU/PWR button |
+| `save.cpp/.h`, `saveflash.cpp` | The save as one blob, `SaveTxn`, and the ring of spare saves in flash |
+| `backup.cpp/.h` | Hourly and daily copies of the save on the card |
+| `partitions.csv` | The flash layout, see Build & flash |
 | `sdmon.cpp/.h` | SD sprite streaming + USB `PUT` file transfer |
 | `pin_config.h` | Board pinout — from the official Waveshare repo, don't invent values |
 | `tools/*.py` | Sprite pipeline (PMD fetch/pack, thumbs, bundle, USB send) |
 | `tools/emu/` | Desktop emulator: runs the real firmware in an SDL window |
 | `docs/` | ESP Web Tools installer page and prebuilt firmware, served by GitHub Pages, plus the README pictures |
 | `friends.cpp/.h`, `visit.cpp/.h` | The visiting friend: rules and save, then what is drawn |
-| `minigames2.cpp` | The other seven mini games |
+| `minigames2.cpp` | The next seven mini games, and the `MG_MORE` table of everything after the first six |
+| `minigames3.cpp` | The seven microphone games, and the screen that listens to the room first |
+| `minigames4.cpp`, `minigames5.cpp`, `minigames6.cpp` | The touch games; bricks, played by tilting |
+| `mgkit.cpp/.h`, `mgstate.h`, `mgtext.cpp/.h` | What the games share; their state, for the tests; their words |
+| `mic.h`, `micin.cpp` | Loudness and claps; the ES7210 driver |
 | `display.cpp/.h` | Sending a frame to the panel |
 
 ## Build & flash
 
 ```bash
-FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB"
+FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=custom"
 arduino-cli compile --fqbn "$FQBN" .
 arduino-cli upload -p /dev/cu.usbmodemXXXX --fqbn "$FQBN" .
 
@@ -47,7 +55,10 @@ bash tools/build_web.sh   # recompiles, writes the 4 parts, bumps the manifest, 
 ```
 
 **PSRAM (OPI) is mandatory** — the 466×466×16-bit framebuffer is ~434 KB and lives there.
-Wrong partition scheme (no FAT) or PSRAM off = it builds and then fails on hardware.
+PSRAM off = it builds and then fails on hardware. The partition table is the
+sketch's own `partitions.csv` (8 MB for the app, no FAT: nothing ever used it), so
+the scheme is `custom`. **`nvs` at 0x9000/0x5000 and `app0` at 0x10000 never move**;
+`check_installer.py` fails the build if they do.
 
 ## Hard rules
 
@@ -1592,5 +1603,142 @@ The numbers are the `FR_*` constants at the top of `friends.h`.
   INVITE / SEND HOME otherwise. A box sheet has both TO PARTY and INVITE.
 - Not measured on a board: frame rate with two out. Both are drawn at zoom 3, so there are
   about as many filled pixels as one at zoom 5, but twice the rectangles.
-- App space is at 85%, so about 450 KB is left.
+- App space was at 85% of 3 MB then; it is 8 MB since `partitions.csv`, about a third used.
 
+
+## Care pace, XP and mastery (after Duo 1.0)
+
+The rules are the owner's; the numbers are the constants at the top of `pet.h`.
+
+- **`Pet::drainMinute()` is the only place the bars drop**, awake, screen off, asleep or
+  switched off. Bars lose a point every few minutes, so each keeps what it owes (`owed*`,
+  not saved). `joyLost` tells a visiting friend what the last minute took.
+- **Screen off** means the PWR button, not the dimming. Half speed, floor of 20, and slip-ups
+  and the run-away hour are paused.
+- **XP is minutes of growing**: `level()` is `1 + (ageMinutes + xp) / 60`. Nothing else may
+  read a level out of `ageMinutes`, and XP must never be added to it: the farewell goes by
+  age. To force a level use `setLevel()`, which clears XP.
+- **`trainStat()` is the only place a stat is trained.** Past the maximum, points go to
+  mastery (+1 IV per 20), then stars (100 each, five). Stars must not change a stat: IV 31
+  and training 100 were always reachable, so boards still battle on equal terms.
+- **Saves**: new keys `xp xpt xpd mast star drk drkd`, all right at zero. `PartyMon` did NOT
+  grow: a banked creature's stars are in the top half of `medals` (`starsOf`/`setMedals`),
+  so there is no room for a ninth medal there.
+- **`LINK_PROTO` is untouched**: this pairs with Duo 1.0.
+- **NEW GAME** (Settings) asks twice, and the red button changes place in between. It keeps
+  the language and the sound.
+- `care_test` has the rules, `careui_test` the screens (`SHOTS=dir` saves pictures).
+
+## Saves, copies and the clock (after Duo 1.0)
+
+- **Writes that belong together go inside one `SaveTxn`** (save.h). It nests, so
+  wrap the whole act: `{ SaveTxn t; pet.reviveFrom(m); party.releaseAt(i); }`.
+  Opening it marks the next slot of the `gamesave` ring, closing it writes the whole
+  save there. A marked slot with nothing whole in it at boot = power cut = back to
+  the slot before. `powercut_test` cuts at every single write; add new acts there.
+- A new saved key needs only its line in `SAVE_FIELDS`. A key that is not there is
+  lost on a rollback or a restore. The whole save must fit `SAVE_MAX_BYTES` (6144).
+- A rollback goes back to the last CLOSED SaveTxn, so a new thing that writes keys
+  by itself should close one now and then, or it can go back a long way.
+- **Anything counted per day** (a day number in the save) must move in
+  its class's `shiftDays()` (Pet, Friends, Lives, Missions), called from both
+  `clockMoveTo()` and `restoreSave()`, or setting the date resets it.
+- What waits to be written goes out through `saveWaiting()`. A new class with its own
+  `flush()` belongs in there.
+- The one that retired with a full party and box is saved (`endk`, `endm`) until it
+  has a slot. Finish it with `pet.endedDone()`, never by setting `endedKind`.
+- Copies on the card: `/saves/<board>-h0..h2, d0..d6, old.sav`. NEW GAME keeps only
+  `old`, so an emptied board does not offer the game that was just given up.
+- A board with no game, and a copy of its own on the card, offers it on the region
+  screen. Restoring moves the dates to today, so the creature is as old as it was.
+- The clock: `rtcRead()` tells "stopped" (the chip's own flag, or a date before
+  2025) from "does not answer". Stopped, or behind the last save: it goes on from
+  the last save and SETTINGS opens once to ask. Nothing ages for that gap, because
+  nobody knows how long it was.
+- PWR held 1.5 s saves, ahead of the 4 s that switch the board off.
+- `spare_test` covers copies, restore and clock; the install page's own script has
+  no test in the repo.
+
+## Steps and saving the battery (after Duo 1.0)
+
+- **`steps.h` decides what a step is**, with no Arduino in it. Its numbers were set on real
+  walks (PhysioNet "accelerometry-walk-climb-drive", 27 people, hip, 25 Hz: 97-106 % of the
+  steps, about 22 false ones an hour in a car). Swinging on a wrist finds only about 70 %. If you change
+  one, check against real data again: `steps_test` uses made-up walks.
+- **The chip's own pedometer and FIFO are not used.** Plain readings are what the tilt games
+  already proved on this board. `stepsSample()` is called by the touch task, and by
+  `powerLoop()` between naps, when that task hardly runs.
+- **The sensor now stays on.** `imuEnd()` does nothing once `stepsBegin()` has run. Same range
+  and rate as before, so the tilt games see no difference.
+- **`Pet::walk()` is the only place steps come in**, and everything it pays is worked out from
+  the day's total. Keys: `stp stpd trt find`, right at zero.
+- **`screenOff` is what was asked, `screenDark` is the board acting on it.** They differ while
+  a timed game or the radio is running. Nothing is drawn in the dark, so nothing may
+  depend on `render()` to finish. New timed games go in `cannotGoDark()` (mini games already do).
+- **A nap stops both cores and USB**, so there are none with a cable in. Hence `NAPS` can only
+  be tested on the battery, with no serial log. `NAPS 0` and `PANEL_SLEEP 0` in `power.h`
+  turn off each half if a board will not wake or its picture does not come back.
+- `gpio_wakeup_enable()` overwrites the touch pin's interrupt type: see `powerNap()`.
+- Tests: `steps_test`, `walkui_test` (`SHOTS=dir`), `imu_test`. Serial: `STEPS`, `STEPS <n>`.
+
+## Swapping and daily missions (after Duo 1.0)
+
+**Swapping** (`lives.h/.cpp`): the live creature and a party one trade places at any time,
+from SWAP on the party sheet. Whoever steps back rests: no ageing, no needs, no loss. So
+the farewell goes by days spent OUT.
+
+- What `PartyMon` has no room for (age, XP, bars, bond, mastery...) is a `Life`, by slot, in
+  one new key, `life`. Every mutator in `party.cpp` tells `lives` as well as `friends`.
+- **No record means grown up**: a creature banked by a farewell or a release comes back
+  frozen, as ever. `Lives::of()` also checks species and level, so a stale record is
+  ignored. `frozen` is remembered through a swap (`LF_GROWN`).
+- **A power cut**: the swap is one `SaveTxn`, so it is undone. For a board whose ring does
+  not work, it also goes into `swpj` first and `swapResume()` finishes it at the next start. That key must stay out of backups and must not outlive the swap.
+- The friendship is between the two that traded places, so it stays with the slot, and a
+  visit goes on with the roles changed.
+- `Life` is 32 bytes because 24 of them fill `MAX_VAL`. Growing it needs that raised.
+- `syncClock()` no longer ages a frozen creature; before, it gained levels switched off.
+
+**Missions** (`missions.h/.cpp`): one of care, one of play, one of battle, from the date.
+- `Pet::did()` is how anything reports progress; scratch pets count for nothing.
+- Finished missions are OWED, and `missionLoop()` pays them on the main screen: `addXp()`
+  overwrites what a result screen is showing.
+- Somebody whose level is final is paid in training points.
+- New kind: at the end of `MissionKind`, a `GOAL`, a string after `S_MS_K0`, and a place in
+  `FROM[]` (the three groups are ranges, so a new one also needs its group mapped).
+
+**Farewell**: the dialog says what each answer does. STAY TOGETHER is saved (`fard`).
+RETIRE, once the farewell is earned, opens that same dialog; before, it keeps its warning.
+
+`swap_test` and `farewell_test` cover all this (`SHOTS=dir`). **Not run on a board.**
+
+## Seventeen more mini games and the microphones (after Duo 1.0)
+
+Mocked up first, and approved by the owner, who turned down two others: holding a sound to
+charge a beam, and a snake. The rewards are our choice.
+
+- **To add a game** the list above still holds, with two changes: its words go in
+  `mgtext.h` (`MG_TEXTS`, six languages and a longest length that is checked when it
+  compiles), not in `i18n`, and its robot goes in `newgames_test`. Page 5 has three.
+  Then `hears()` if it uses the microphones, `tilts()` for the sensor, and `needsCard()`
+  if it cannot be played without sprites.
+- **Hurdles has no clock now.** It stopped everybody at 18. It speeds up every ten, and ends
+  with the third heart.
+- **Games with no clock end by themselves** after 60 s without a touch (`IDLE_MS`).
+- **The microphones** share the I2S port with the speaker. `micTask` turns 16 ms into one
+  number and forgets it; `micPoll()` hands the numbers to `mic` in the loop. Nothing is recorded.
+- The game would hear itself, so the games call `micBegin(true)`, which silences it. On the
+  main screen `micBegin(false)` leaves the sound on, and ignores what is heard while the
+  speaker is busy (`audioEcho()`). A finger on the glass is ignored too (`mic.deafen()`).
+- **`MIC_CLAP_*` in `mic.h` were set on made-up sounds.** If a board misses claps, lower `MIC_CLAP_RISE`
+  and `MIC_CLAP_OVER`; if it hears some that nobody made, raise them. If shouting never
+  fills the bar, or always does, it is `MIC_GAIN` in `micin.cpp`.
+- **Calling the pet** (`callLoop()`, `callDraw()`): only on the lit main screen, never with
+  a friend visiting. Key `call`, on unless switched off in SET TIME. The microphones are off
+  whenever `callMay()` says no, so they never run in the dark.
+- **Bricks** (`minigames6.cpp`): after 8 s without touching a brick the ball is steered
+  at one, or the last few would take minutes.
+- Tests: `newgames_test` (`GAME=n` for one, `MG_SNAP=dir` for pictures, `MG_LANG=n`),
+  `mic_test` (the driver against an imaginary chip).
+
+**Nothing here has run on a board**, the microphones least of all.

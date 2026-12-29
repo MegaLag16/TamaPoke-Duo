@@ -40,8 +40,8 @@ int main(){
     p.trDef = p.trMaxDef() - 2;
     p.trSpe = p.trMaxSpe() - 2;
     uint8_t which=0;
-    uint8_t got = p.rewardTraining(50, which);
-    ck(got==2, "a big reward is trimmed to the headroom that was left");
+    uint8_t got = p.rewardTraining(10, which);
+    ck(got==2 && p.lastMastery==6, "a big reward fills the headroom, and the rest is mastery");
     ck(p.trAtk<=p.trMaxAtk() && p.trDef<=p.trMaxDef() && p.trSpe<=p.trMaxSpe(),
        "and no stat ends up past its IV-bound ceiling");
   }
@@ -52,7 +52,7 @@ int main(){
     p.ivAtk=p.ivDef=p.ivSpe=p.ivHp=20;
     p.trAtk=p.trMaxAtk(); p.trDef=p.trMaxDef(); p.trSpe=p.trMaxSpe();
     uint8_t which=0;
-    ck(p.rewardTraining(9, which)==0, "a maxed creature gains nothing");
+    ck(p.rewardTraining(9, which)==0 && p.lastMastery==9, "a maxed creature gains mastery instead");
     ck(p.trAtk==p.trMaxAtk(), "and is not pushed over");
   }
 

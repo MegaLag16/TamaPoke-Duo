@@ -119,16 +119,26 @@ bool sdSerialCommand(const String &) { return false; }
 
 // --- RTC / battery / PMU ---
 static uint32_t g_epoch = 0;
+bool g_rtcStopped = false;       // a test: the clock chip lost its power
+RtcState rtcRead(uint32_t *e) {
+  if (g_rtcStopped) return RTC_STOPPED;
+  if (!g_epoch) rtcSetEpoch(1767225600UL);
+  *e = rtcEpoch();
+  return RTC_RUNNING;
+}
 bool rtcBegin() { return true; }
 uint32_t rtcEpoch() { return g_epoch + millis() / 1000; }
-void rtcSetEpoch(uint32_t e) { g_epoch = e - millis() / 1000; }
+void rtcSetEpoch(uint32_t e) { g_rtcStopped = false; g_epoch = e - millis() / 1000; }
 bool batBegin() { return true; }
 void pmuEnablePanel() {}
 int batPercent() { return 87; }
 bool batCharging() { return false; }
-bool usbPresent() { return true; }
+extern bool g_emuUsb, g_emuPwr;
+bool usbPresent() { return g_emuUsb; }
 void pwrSetup() {}
-bool pwrShortPressed() { return false; }
+bool pwrShortPressed() { bool p = g_emuPwr; g_emuPwr = false; return p; }
+bool g_pwrHeld = false;
+bool pwrHeld() { bool h = g_pwrHeld; g_pwrHeld = false; return h; }
 
 // --- audio (silent) ---
 void audioBegin() {}
@@ -172,3 +182,54 @@ static bool imuOn = false;
 bool imuBegin() { imuOn = g_imuThere; return imuOn; }
 void imuEnd() { imuOn = false; }
 bool imuRead(Vec3 &up) { if (!imuOn) return false; up = g_imuUp; return true; }
+
+// ---- the card and the spare saves: in memory, for the tests
+#include "backup.h"
+#include "save.h"
+#include <map>
+std::map<std::string, std::string> g_card;
+uint32_t g_board = 0xA1B2C3;
+size_t cardRead(const char *path, uint8_t *buf, size_t cap) {
+  auto i = g_card.find(path);
+  if (i == g_card.end() || i->second.size() > cap) return 0;
+  memcpy(buf, i->second.data(), i->second.size());
+  return i->second.size();
+}
+bool cardWrite(const char *path, const uint8_t *buf, size_t n) {
+  g_card[path] = std::string((const char *)buf, n);
+  return true;
+}
+void cardRemove(const char *path) { g_card.erase(path); }
+void cardList(const char *dir, void (*each)(const char *)) {
+  std::string d = std::string(dir) + "/";
+  for (auto &f : std::map<std::string, std::string>(g_card))
+    if (!f.first.compare(0, d.size(), d)) each(f.first.c_str() + d.size());
+}
+uint32_t boardNumber() { return g_board; }
+const SaveFlash *g_saveFlash = nullptr;        // off unless a test gives it one
+const SaveFlash *saveFlashPartition() { return g_saveFlash; }
+// ---- steps and naps: a test says how many were walked, and counts the naps
+uint16_t g_emuSteps = 0;
+void stepsBegin() {}
+void stepsSample(bool) {}
+uint16_t stepsTake() { uint16_t n = g_emuSteps; g_emuSteps = 0; return n; }
+bool stepsWorking() { return true; }
+#include "power.h"
+bool g_emuDark = false, g_emuNapTouch = false;
+uint32_t g_emuNaps = 0;
+void powerDark(bool d) { g_emuDark = d; }
+void emuSkip(uint32_t ms) __attribute__((weak));   // clock.cpp is not in every test
+bool powerNap(uint32_t ms) { g_emuNaps++; if (emuSkip) emuSkip(ms); bool t = g_emuNapTouch; g_emuNapTouch = false; return t; }
+bool g_emuUsb = true, g_emuPwr = false, g_emuBusy = false, g_emuQuiet = false;
+void audioQuiet(bool on) { g_emuQuiet = on; }
+bool audioBusy() { return g_emuBusy; }
+// ---- the microphones: absent unless a test says otherwise. A test makes its own
+// sounds and feeds them to `mic`; here is only whether anybody is listening.
+#include "mic.h"
+Mic mic;
+bool g_micThere = false, g_micHush = false;
+static bool micIsOn = false;
+bool micBegin(bool hush) { micIsOn = g_micThere; g_micHush = micIsOn && hush; mic.drift = false; return micIsOn; }
+void micEnd() { micIsOn = g_micHush = false; mic.level = 0; }
+bool micOn() { return micIsOn; }
+void micPoll() {}

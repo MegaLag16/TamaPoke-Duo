@@ -73,8 +73,8 @@ int main() {
   for (int i = 0; i < 60; i++) { well(); pet.joy = min<int>(pet.joy, 60); pet.dbgTick(); friends.minute(pet); }
   ck(friends.s.joy == FR_JOY_DAY, "and it stops at the day's limit");
   pet.joy = 60;
-  for (int i = 0; i < 20; i++) { well(); pet.dbgTick(); friends.minute(pet); }
-  ck(pet.joy == 50, "after which joy falls at half speed");
+  for (int i = 0; i < JOY_BAR_MIN / 5; i++) { well(); pet.dbgTick(); friends.minute(pet); }
+  ck(pet.joy == 50, "after which joy falls at half speed");   // a fifth of a bar, halved
   friends.newDay(101); pet.joy = 78;
   for (int i = 0; i < 10; i++) { well(); pet.dbgTick(); friends.minute(pet); }
   ck(pet.joy <= FR_JOY_TOP, "never past the top");
@@ -171,7 +171,7 @@ int main() {
   onSwipe(1); draw(1);
   ck(partyOpen, "swipe right: the party");
   onTap(100, 110); draw(1); ck(partyDetail == 1, "its sheet");
-  onTap(160, 360);
+  onTap(216, 360);
   ck(visitShown() && !partyOpen && friends.s.visit == 0, "INVITE brings it out");
   ck(visitScene() == VS_GREET, "it walks in");
   int ms = length(VS_GREET); printf("      greeting %d ms\n", ms);

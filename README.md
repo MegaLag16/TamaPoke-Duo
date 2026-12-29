@@ -1,6 +1,6 @@
 # TamaPoke Duo
 
-![Firmware](https://img.shields.io/badge/firmware-v1.0-8A2BE2)
+![Firmware](https://img.shields.io/badge/firmware-v1.1-8A2BE2)
 ![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C)
 ![Code](https://img.shields.io/badge/code-MIT-blue)
 
@@ -16,12 +16,13 @@ page, with nothing to set up on your computer:
 
 **[Install TamaPoke Duo](https://megalag16.github.io/TamaPoke-Duo/)** (Chrome or Edge on a computer)
 
-| Your Pokémon | With a friend visiting | Thirteen mini games | Out in the wild |
+| Your Pokémon | With a friend visiting | Thirty mini games | Out in the wild |
 |---|---|---|---|
 | <img src="docs/screens/main.png" width="200"> | <img src="docs/screens/friend.png" width="200"> | <img src="docs/screens/mini.png" width="200"> | <img src="docs/screens/wild.png" width="200"> |
 
 ## Contents
 
+- [What is new in 1.1](#what-is-new-in-11)
 - [What is new in Duo](#what-is-new-in-duo)
 - [What you need](#what-you-need)
 - [Installing](#installing)
@@ -33,6 +34,24 @@ page, with nothing to set up on your computer:
 - [Where this comes from](#where-this-comes-from)
 - [Licence](#licence)
 
+## What is new in 1.1
+
+- **Seventeen more mini games**, seven of them played with claps, blowing or shouting, and
+  hurdles that go on until you lose.
+- **Clap to call your Pokémon** on the main screen.
+- **A step counter.** Carry the board and your walks earn XP, joy and finds.
+- **Daily missions**: three small tasks a day.
+- **SWAP**: bring any Pokémon from your party back out, as often as you like.
+- **Easier care**: the bars drop more slowly, and an energy drink helps between naps.
+- **XP, mastery and stars**: playing raises the level, and training goes on after the maximum.
+- **Stay together** after the farewell is ready, for as long as you want.
+- **Safer saves**: spare copies in the board and on the card, and a backup button on the
+  install page.
+- **Longer battery life**, a clock that never needs Wi-Fi, and NEW GAME in SETTINGS.
+
+The first update from 1.0 changes how the board's storage is divided. Your save stays where
+it is, but [save a copy first](#updating).
+
 ## What is new in Duo
 
 TamaPoke Duo is built on [DylanPDao's TamaPoke](https://github.com/DylanPDao/TamaPoke),
@@ -41,7 +60,9 @@ This is what Duo adds:
 
 - **A visiting friend.** Invite a Pokémon from your party or box onto the main
   screen. The two play, nap and spar together, and become friends over time.
-- **Thirteen mini games**, some for training and some just for fun.
+- **Thirty mini games**, some for training and some just for fun. Seven of them listen to
+  you clap, blow or shout.
+- **Call your Pokémon** with a clap on the main screen.
 - **Wild battles** against Pokémon from the region you are playing in.
 - **Volume on the BOOT button**, on every screen.
 - **SAVE in the menu**, which checks that the save was really stored.
@@ -89,8 +110,12 @@ tick it, they are deleted for good. The sprites on the card stay either way.
   save carries over in the same way, and so does your sprite card.
 - **Update both boards** if you play LAN battles. Boards on different versions may not
   be able to play each other.
-- For a backup, type `EXPORT` in a [serial console](#serial-console) and keep the text
-  it prints. Pasting it back restores the save.
+- The install page has a button that saves a copy of your game on your computer, and one
+  that puts it back. It works with Duo 1.0 too, so use it before you update.
+- With a microSD card in, the game keeps copies on it by itself: the last three hours you
+  played and one for each day of the week. The install page lists them.
+- If the board loses all power, the clock goes on from your last save and asks you for the
+  time. No Wi-Fi is needed for anything.
 
 ## How to play
 
@@ -110,7 +135,7 @@ tick it, they are deleted for good. The sprites on the card stay either way.
 |---|---|
 | BOOT, short press | volume up |
 | BOOT, hold | volume down |
-| PWR, short press | screen on or off |
+| PWR, short press | screen on or off. Two quick taps on the glass also turn it on |
 | PWR, hold 4 seconds | power off. Time still passes |
 
 Swiping also takes you back out of most screens.
@@ -172,30 +197,55 @@ The numbers here come from the code.
 ### Time and levels
 
 - One real minute is one minute in the game, and every hour is one level, up to 100.
+- Playing earns **XP** on top: 60 XP are one more level, up to 600 XP (10 levels) a day.
+  Training gives up to 20 XP, a mini game up to 15, a wild win 20, and a gym win 40, or 60 on hard.
+- The farewell goes by age, not by level: three days, however much you play.
 - Time passes with the board switched off too, for up to two weeks.
 - With the screen off, your Pokémon goes to sleep by itself between midnight and 6 AM,
   and stays asleep until you turn the screen back on.
 
 ### Needs
 
-Each bar goes from 0 to 100. While your Pokémon is awake, every minute costs:
+Each bar goes from 0 to 100. This is how long a full one lasts while your Pokémon is awake:
 
-| Bar | Drop | Faster when |
+| Bar | Lasts | Faster when |
 |---|---|---|
-| FOOD | 2 | |
-| JOY | 1 | 2 more if FOOD is under 30, and 2 more if HYG is under 30 |
-| ENE | 1 | 1 more if it is overweight |
-| HYG | 1 | 4 more for each poop on screen, three at most |
+| FOOD | 3 hours | |
+| JOY | 5 hours | twice as fast if FOOD or HYG is under 30, three times if both are |
+| ENE | 100 minutes | twice as fast if it is overweight |
+| HYG | about 3 hours | each mess on screen adds a quarter. One comes about every 45 minutes, three at most |
 
-Asleep, energy comes back at 6 a minute, and the other bars drop slowly and never to zero.
-Letting any bar fall to 10 is a **slip-up**, which delays evolution by a level.
+- **Screen off** (press PWR) or **switched off**: everything drops at half speed and stops at 20.
+- On the battery the screen turns off by itself after five minutes.
+- **Asleep**: energy comes back at 6 a minute, and the other bars drop slowly and never to zero.
+
+Letting any bar fall to 10 is a **slip-up**, which delays evolution by a level. If all four
+stay at zero for an hour with the screen on, your Pokémon may run away.
 
 | Care | Effect |
 |---|---|
-| Berry | FOOD +25. The favourite flavour gives FOOD +35 and JOY +10 |
+| Berry | FOOD +25. The favourite flavour gives FOOD +35, JOY +10 and ENE +5 |
 | Candy | FOOD +10, JOY +12, and weight +12 |
+| Energy drink | ENE +30, three a day, plus the ones you earn by [walking](#walking) |
 | Bath | clears the poops, HYG back to 100 |
 | Petting | JOY +5 |
+
+### Walking
+
+The board counts your steps while it is on, with the screen on or off. Carry it in a
+pocket. It does not count while it is powered off.
+
+| Steps | What you get |
+|---|---|
+| every 250 | 5 XP, within the daily limit, and JOY +2 |
+| every 1,000 | your Pokémon finds something: a berry or a wild Pokémon |
+| 3,000 in a day | an extra energy drink, kept until you use it |
+
+A round button at the top right of the main screen shows how many finds are waiting, up to
+three of each. A berry gives as much as its favourite one. Fighting a found wild
+Pokémon costs no energy. Today's steps are on the progress page of its card.
+
+A walk starts counting after eight steps in a row, and those eight are included.
 
 ### Training
 
@@ -203,34 +253,66 @@ Letting any bar fall to 10 is a **slip-up**, which delays evolution by a level.
 |---|---|---|
 | Punching bag | Strength | up to 18 |
 | Speed targets | Speed | up to 18 |
-| Ball game | Defence | up to 18, and JOY |
+| Ball game | Defense | up to 18, and JOY |
 
-Defence also grows on its own, by 1 for every hour your Pokémon is well.
+Defense also grows on its own, by 1 for every hour your Pokémon is well.
+
+Each Pokémon has a talent (IV) for each stat, which sets its maximum between 77 and 100.
+The last 20 points before it go at half speed. After that:
+
+- **Mastery**: 20 more points raise the talent by one, and the maximum with it, up to 100.
+- **Stars**: at 100, every 100 points earn a star, five for each stat. They are for show and
+  change nothing in battle.
 
 ### Mini games
 
-They are behind the **MINI GAMES** button in the training screen, on two pages.
+They are behind the **MINI GAMES** button in the training screen, on five pages.
 
 | Game | What you do | Reward |
 |---|---|---|
 | Pattern | repeat the growing sequence | joy |
-| Berries | catch the falling berries | Defence |
+| Berries | catch the falling berries | Defense |
 | Who's it | name the Pokémon from its silhouette | joy |
 | Rhythm | tap the circles in time with the music | Strength |
-| Maze | tilt the board to roll the ball to the middle | Defence |
-| Hurdles | tap to jump | Speed |
-| Fishing | tap when it bites, then hold to reel it in | Defence |
+| Maze | tilt the board to roll the ball to the middle | Defense |
+| Hurdles | tap to hop, hold to jump high; it gets faster until you lose three hearts | Speed |
+| Fishing | tap when it bites, then hold to reel it in | Defense |
 | Pairs | find the matching cards | joy |
 | Surfing | tilt to steer between the rocks | Speed |
 | Rocks | rub the rock away to find what is inside | Strength |
 | Toss | flick the ball at the target | Strength |
 | Slots | ten play coins a round, none kept | joy |
 | Diglett | tap the Digletts, but not the ones in a helmet | Speed |
+| Cave | clap to light the maze for a moment, but Zubat hear it too | Speed |
+| Ember | blow gently to grow a fire without blowing it out | Defense |
+| Boards | shout when the marker is in the middle | Strength |
+| Tug | shout on the beat of the drum | Strength |
+| Potato | clap to throw the bomb back | Strength |
+| Roar | roar louder than your rival | Strength |
+| Boulders | clap once to punch left, twice to punch right | Strength |
+| Pinball | tap left or right to flip | Strength |
+| Flip | flip the cards worth 2 and 3, and stop before a Voltorb | joy |
+| Stack | drop Snorlax on Snorlax | Defense |
+| Safari | take pictures when they pose | joy |
+| Slice | swipe through the berries, not the Voltorb | Strength |
+| Flight | tap to flap through the gaps | Speed |
+| Ditto | find the one that is not quite right | joy |
+| Shells | follow the ball under the moving Shellder | Defense |
+| Wires | turn the pieces until everything is lit | joy |
+| Bricks | tilt to move the paddle and break the wall | Speed |
 
-A round gives at most 9 points to a stat. In the maze and in surfing, the first game on
+A round gives at most 9 points to a stat. In the maze, surfing and bricks, the first game on
 each board asks you to tilt it right once, so that it learns which way is up. If the
 motion sensor does not answer, you steer with your finger. To leave a game early, swipe
 down (in Rocks, start from the very edge). You keep what you earned.
+
+**The microphones.** The games with clapping, blowing and shouting first listen to your
+room for a second. The game itself is silent while you play them. Nothing is recorded: the
+sound is turned into one number, how loud it is, and forgotten.
+
+**Calling your Pokémon.** Clap on the main screen and it looks up. Clap again and it runs
+over. It does not listen while the screen is off, while your Pokémon sleeps or while a
+friend is visiting. The microphone button in SET TIME turns this off.
 
 | Fishing | Surfing | Maze | Hurdles |
 |---|---|---|---|
@@ -304,6 +386,24 @@ gives 1 point to a random stat. Losing or running costs nothing more.
 The party holds 6 and the box holds 18. Pokémon there stop ageing and keep their level, moves and
 training.
 
+### Trading places
+
+Swipe right, tap a Pokémon in your party and tap SWAP. It comes out, and the one that was
+out rests in its place. You can swap as often as you like.
+
+- A resting Pokémon needs nothing and does not age. It goes on exactly where it left off,
+  so its three days towards the farewell only count while it is out.
+- One that has already said goodbye or been released is grown up: its level is final. It can still be cared
+  for, trained and taken into battle.
+- To get a new egg while a grown-up one is out, hold it for 3 seconds and release it. It
+  goes back to your party.
+
+### Daily missions
+
+The list button on the left of the main screen shows three small tasks: one of care, one of
+play and one of battle. New ones come at midnight. Each pays 20 XP, and doing all three
+pays 40 more. A Pokémon whose level is final gets training points instead.
+
 ### Streak, bond and medals
 
 Caring for your Pokémon every day builds your **streak**. Petting, feeding and training
@@ -330,14 +430,14 @@ use **SAVE** in the menu. It shows SAVED! once the save has been read back.
 ### Building the firmware
 
 You need the ESP32 core for Arduino and three libraries: **GFX Library for Arduino**
-(moononournation), **SensorLib** and **XPowersLib** (both by Lewis He). Release 1.0 was
+(moononournation), **SensorLib** and **XPowersLib** (both by Lewis He). Release 1.1 was
 built with ESP32 core 3.3.11.
 
 In the Arduino IDE choose **ESP32S3 Dev Module**, Flash Size **16MB**, PSRAM **OPI PSRAM**,
-Partition Scheme **16M Flash (3MB APP/9.9MB FATFS)** and USB CDC On Boot **Enabled**. Or:
+Partition Scheme **Custom** (it uses `partitions.csv`) and USB CDC On Boot **Enabled**. Or:
 
 ```bash
-FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB"
+FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=custom"
 arduino-cli compile --fqbn "$FQBN" .
 arduino-cli upload -p YOUR_PORT --fqbn "$FQBN" .
 ```
@@ -394,6 +494,8 @@ At 115200 baud. The most useful commands:
 | `SAVE` | saves now |
 | `STATS` | everything about the current Pokémon |
 | `HEALTH` | uptime, memory and sound gaps |
+| `VER`, `COPIES`, `COPYUSE <name>` | used by the install page: version, the copies on the card, restore one |
+| `TIME <epoch>` | sets the date and time and keeps the streak |
 | `RTCSET <epoch>` | sets the clock |
 | `WIPE` | deletes the save and starts over |
 
@@ -405,7 +507,8 @@ At 115200 baud. The most useful commands:
 | `pet`, `party`, `friends` | the rules: needs, evolution, eggs, party and box, visiting friend |
 | `battle`, `moves.h`, `trainers.h`, `dex.h` | battles and their data |
 | `link`, `linknow` | LAN battles |
-| `minigames`, `minigames2`, `tilt.h`, `imu` | mini games and the motion sensor |
+| `minigames`, `minigames2` to `minigames6`, `tilt.h`, `imu` | mini games and the motion sensor |
+| `micin`, `mic.h` | the microphones |
 | `visit` | drawing the visiting friend |
 | `display`, `uitouch.h` | the panel and touch |
 | `audio`, `audioseq`, `gbsynth`, `music.h` | sound |

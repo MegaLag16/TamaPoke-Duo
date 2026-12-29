@@ -20,13 +20,13 @@ static uint32_t chipMillis() { return now; }
 struct Chip {
   uint8_t r[256]; uint8_t reg = 0, n = 0, at = 0; uint32_t busy = 0, last = 0;
   bool resetWaits = false, stuck = false, dead = false, gone = false; int resets = 0;
-  uint8_t buf[8];
+  uint8_t buf[8]; int16_t push = 0; int reads = 0;
   void power() { memset(r, 0, sizeof(r)); r[0] = 5; r[2] = 0x20; resetWaits = stuck = false; busy = now + 15; }
   void step() {
     if (resetWaits && !(r[2] & 1)) { resetWaits = false; resets++; bool d = dead; power(); dead = d; }
     if (now < busy || (r[2] & 1) || !(r[8] & 1) || stuck || dead || now - last < 8) return;
     last = now;
-    int16_t v[3] = { (int16_t)(100 + now % 7), (int16_t)(-200 - now % 5), 16000 };
+    int16_t v[3] = { (int16_t)(100 + now % 7), (int16_t)(-200 - now % 5), (int16_t)(16000 + push) };
     memcpy(r + 0x35, v, 6);
   }
   void beginTransmission(uint8_t a) { step(); n = 0; ok = a == 0x6B && !gone && now >= busy; }
@@ -38,7 +38,7 @@ struct Chip {
     if (n > 1) { if (reg == 0x60 && buf[1] == 0xB0) resetWaits = true; else r[reg] = buf[1]; step(); }
     return 0;
   }
-  uint8_t requestFrom(uint8_t, uint8_t k) { at = 0; return ok ? k : 0; }
+  uint8_t requestFrom(uint8_t, uint8_t k) { at = 0; if (k == 6) reads++; return ok ? k : 0; }
   uint8_t read() { return r[reg + ((r[2] & 0x40) ? at++ : 0)]; }
 } chip;
 static void chipDelay(uint32_t ms) { while (ms--) { now++; chip.step(); } }
@@ -77,5 +77,16 @@ int main() {
   imuEnd(); ck(!imuBegin(), "and the next game starts with the finger");
   chip.dead = false; ck(imuBegin() && live(1000), "until it works again");
   imuEnd(); chip.gone = true; ck(!imuBegin(), "no sensor at all is still no sensor");
+
+  // ---- counting steps: it stays on, and the tilt games share it
+  chip.gone = false; chip.power(); chipDelay(50); stepsBegin(); ck(stepsWorking(), "for the steps it is on from the start");
+  chip.reads = 0; for (int i = 0; i < 2000; i++) { chipDelay(5); stepsSample(true); } ck(chip.reads >= 230 && chip.reads <= 260, "read 25 times a second, however often it is asked");
+  int rs = chip.resets; ck(imuBegin() && live(400), "a tilt game joins in"); imuEnd(); ck(chip.r[8] & 1 && chip.resets == rs, "and leaves it running");
+  auto walk = [&](int n, bool count) { for (int i = 0; i < n * 14; i++) { chipDelay(40); chip.push = (int16_t)(4000 * sin(i * 6.2832 / 14)); stepsSample(count); } chip.push = 0; };
+  stepsTake(); walk(50, true); int got = stepsTake(); ck(got >= 47 && got <= 52, "fifty steps through the whole driver"); ck(!stepsTake(), "handed over once");
+  walk(50, false); ck(!stepsTake(), "not while a tapping game shakes it");
+  chip.stuck = true; for (int i = 0; i < 100; i++) { chipDelay(40); stepsSample(true); } ck(stepsWorking() && chip.resets > rs, "a sensor that stops is restarted");
+  chip.dead = true; for (int i = 0; i < 100; i++) { chipDelay(40); stepsSample(true); } ck(!stepsWorking(), "one that will not is given up on");
+  chip.dead = false; for (int i = 0; i < 16000; i++) { chipDelay(40); stepsSample(true); } ck(stepsWorking(), "but tried again later");
   printf("%s\n", bad ? "FAILURES" : "the tilt sensor always comes back"); return bad;
 }

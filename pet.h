@@ -9,15 +9,54 @@
 #include "dex.h"
 #include "trainers.h"   // GYM_REGIONS sizes the badge masks
 #include "party.h"
+#include "missions.h"
+
+struct Life;            // lives.h: how a creature resting in the party left off
 
 // 1 tick = 1 minuto de juego. Baja este valor para probar mas rapido
 // (p. ej. 5000UL = las estadisticas caen 12x mas rapido).
 #define PET_TICK_MS 60000UL
 // Minutos de juego por nivel. Con 60, CHARMANDER evoluciona a las ~16 h
 // de juego con cuidado perfecto. Baja a 1 para ver evoluciones al momento.
-#define MINI_GAMES 13                      // = MG_COUNT (minigames.h). Add at the end only: the saved records are by number
+#define MINI_GAMES 30                      // = MG_COUNT (minigames.h). Add at the end only: the saved records are by number
 #define MINUTES_PER_LEVEL 60
-#define MAX_LEVEL 100              // reached at 4d 3h; see level()
+#define MAX_LEVEL 100              // 4d 3h by the clock alone, about 3 days with play; see level()
+
+// ---------- care pace: how long a FULL bar lasts, awake, in minutes ----------
+#define FOOD_BAR_MIN 180
+#define JOY_BAR_MIN 300                    // twice as fast hungry or dirty, three times with both
+#define HYG_BAR_MIN 240                    // spotless; about 3 h with the messes it makes
+#define MESS_EVERY_MIN 45                  // on average; each one drains hygiene by a quarter more
+// With the screen off everything goes at half speed and stops here, so nothing
+// is ever empty when you come back. The same pace is used for time switched off.
+#define SCREEN_OFF_FLOOR 20
+
+// ---------- experience: play adds levels on top of the hourly one ----------
+// One point is worth one minute of growing, so level() just adds the two up. It
+// never touches ageMinutes: the farewell goes by AGE, and playing must not bring
+// it any closer.
+#define XP_DAY (10 * MINUTES_PER_LEVEL)    // ten extra levels a day at most
+#define XP_WILD 20
+#define XP_GYM 40
+#define XP_GYM_HARD 60
+
+// ---------- after the training maximum ----------
+#define SLOW_TOP 20                        // the last points below the maximum cost two each
+#define MASTERY_IV 20                      // points on a maxed stat for +1 IV
+#define MASTERY_STAR 100                   // ...and, with a perfect IV, for a star
+#define MAX_STARS 5                        // for show: they change no stat
+
+// ---------- walking with it (the board counts, see steps.h) ----------
+#define STEPS_PAY 250                      // every so many steps: XP, within XP_DAY, and joy
+#define STEPS_XP 5
+#define STEPS_JOY 2
+#define STEPS_GOAL 3000                    // a day: one more energy drink, kept until used
+#define STEPS_FIND 1000                    // ...and every so many it finds something
+#define FINDS_MAX 3                        // of each kind waiting; no more until you use one
+
+#define DRINK_ENERGY 30
+#define DRINKS_DAY 3
+#define LOVED_ENERGY 5                     // what its favourite berry gives
 #define EAT_ANIM_MS 2500UL
 #define HEART_MS 1500UL
 #define EVOLVE_ANIM_MS 5200UL              // animacion de evolucion (mas larga = mas epica)
@@ -128,6 +167,20 @@ public:
   bool berryKnown = false;  // ya descubrio su baya favorita
   bool shiny = false;       // variante de color rara (se sortea en el huevo)
   uint32_t ageMinutes = 0;
+  uint32_t xp = 0;             // minutes of growing earned by playing
+  uint16_t xpToday = 0;        // ...of which today, against XP_DAY
+  uint32_t xpDay = 0;
+  // Past the training maximum. In the order rewardTraining() uses: 0 ATK, 1 DEF, 2 SPE
+  uint8_t mastery[3] = { 0, 0, 0 };   // points towards the next IV, or the next star
+  uint8_t stars[3] = { 0, 0, 0 };
+  uint8_t drinks = 0;          // energy drinks taken on drinkDay (the player's)
+  uint32_t drinkDay = 0;
+  // Walking. The player's, like the drinks: a new egg does not clear them.
+  uint32_t steps = 0;          // walked on stepDay
+  uint32_t stepDay = 0;
+  uint8_t treats = 0;          // drinks earned by walking, on top of the daily ones
+  uint8_t finds[2] = { 0, 0 }; // waiting to be used: 0 berries, 1 wild Pokemon
+  bool goalNews = false;       // today's goal was reached and has not been shown
   int16_t speciesId = -1;      // numero de Pokedex (1..DEX_COUNT), -1 = huevo
   int16_t prevSpeciesId = -1;  // para la animacion de evolucion
   uint8_t careMistakes = 0;   // descuidos: cada uno retrasa la evolucion 1 nivel
@@ -136,7 +189,7 @@ public:
   uint8_t ceremony = CER_NONE;  // despedida/escapada/liberacion en curso
   uint8_t lastEnd = CER_NONE;   // como acabo la anterior (afecta al huevo)
   // A finished ceremony hands the creature over here before newEgg() wipes the
-  // live state. The UI drains it (endedKind back to CER_NONE) once the pet has
+  // live state, and saved until then. The UI drains it (endedKind back to CER_NONE) once the pet has
   // either taken a party slot or been let go. Only farewell and release fill
   // it; a runaway leaves endedKind at CER_NONE and the pet is simply gone.
   PartyMon endedMon;
@@ -169,11 +222,41 @@ public:
   // Extra points for whatever is trained while a stronger friend is visiting; the
   // sketch keeps it up to date. The IV ceiling still holds.
   uint8_t buddyBonus = 0;
+  // Joy the last minute took, so that a visiting friend can give it back.
+  uint8_t joyLost = 0;
+
+  // What the last training, game or win paid besides the stat, for its result screen.
+  uint8_t lastXp = 0;
+  uint8_t lastXpLevel = 0;     // the level it reached with it, 0 if none
+  bool lastXpFull = false;     // today's limit was already reached
+  uint8_t lastMastery = 0;     // points that went to mastery
+  uint8_t lastTalentMax = 0;   // the new training maximum, 0 if it did not rise
+  bool lastStar = false;
+  uint8_t addXp(uint8_t n);    // returns what counted
+  uint16_t xpUsedToday() const { return xpDay == dayNo() ? xpToday : 0; }
+  uint8_t xpLeftToday() const;
+  // The two lines for a result screen; empty when there is nothing to say
+  void xpText(char *out, size_t n) const;
+  void masteryText(char *out, size_t n) const;
+  bool maxedOut(uint8_t st) const;     // the stat has all its stars: nothing left
+
+  // Sets the level outright: battle copies, the console, a banked creature.
+  void setLevel(uint8_t l) {
+    ageMinutes = (uint32_t)(l ? l - 1 : 0) * MINUTES_PER_LEVEL;
+    xp = 0;
+  }
+  uint8_t levelMinutes() const { return (ageMinutes + xp) % MINUTES_PER_LEVEL; }
 
   // Acciones (botones tactiles)
   void feed();              // baya roja (compatibilidad)
   void feedBerry(uint8_t color);  // 0 roja, 1 azul, 2 verde
   void feedCandy();
+  bool feedDrink();         // false: none left today, or it is not tired
+  uint8_t drinksLeft() const;
+  void walk(uint16_t n);       // THE one place steps come in
+  uint32_t stepsToday() const { return stepDay == dayNo() ? steps : 0; }
+  bool eatFind();              // the berry it dug up. False: it cannot eat now
+  bool canMeetFind() const { return finds[1] && !isEgg() && !sleeping && ceremony == CER_NONE; }
   bool lovesBerry(uint8_t color) const {
     return !isEgg() && (speciesId % 3) == color;  // gusto oculto por especie
   }
@@ -237,7 +320,11 @@ public:
   // improving; ageMinutes is simply set to match its banked level, which keeps
   // level() working untouched rather than needing a second source of truth.
   bool frozen = false;
-  void reviveFrom(const PartyMon &m);
+  // With its life beside it, it goes on where it left off instead (lives.h).
+  void reviveFrom(const PartyMon &m, const Life *l = nullptr);
+  void restInto(PartyMon &m, Life &l) const;   // the other way: steps back to rest
+  // Something a daily mission may be waiting for. Scratch pets count for nothing.
+  void did(uint8_t event, uint8_t arg = 0);
 
   // The player's own name, alongside the badges and the streak: it belongs to
   // whoever is playing, not to the creature, so newEgg() must never clear it.
@@ -337,6 +424,10 @@ public:
   void release();  // soltar (pulsacion larga + confirmar)
   void syncClock(uint32_t nowEpoch);  // aplica el tiempo transcurrido apagado
   void setClock(uint32_t nowEpoch);   // fija la hora sin aplicar progresion
+  uint32_t savedClock() { return prefs.getUInt("seen", 0); }   // when it was last saved
+  // The date was wrong and is now right: today is still today, so the streak and
+  // whatever is counted per day move along with it.
+  void shiftDays(int32_t days);
   void startFarewell();  // tambien usable desde la consola serie (BYE)
   // Retire on demand. Before the farewell is earned this is the SAME ceremony
   // -- the creature is banked exactly as it would be -- but it hands the next
@@ -378,11 +469,13 @@ public:
   bool wantEvolveButton() const { return canEvolveNow() && level() > evoDeclinedLv; }
   bool wantFarewellButton() const { return canFarewellNow() && ageMinutes >= farDeclinedAge; }
   void declineEvolve() { evoDeclinedLv = level(); }              // re-ofrece al subir de nivel
-  void declineFarewell() { farDeclinedAge = ageMinutes + 1440; } // re-ofrece dentro de 1 dia
+  void declineFarewell() { farDeclinedAge = ageMinutes + 1440; saveSoon(); } // re-ofrece dentro de 1 dia
   // primera partida: el jugador elige inicial (Bulbasaur/Charmander/Squirtle)
   bool awaitingStarter() const { return starterPick; }
   void chooseStarter(int16_t dex) { eggTarget = dex; starterPick = false; save(); }
-  void factoryReset() { prefs.clear(); }  // borra la NVS (test: comando serie WIPE)
+  void factoryReset();     // borra la NVS (test: comando serie WIPE)
+  // Whoever waited for a party slot has one now, or was let go
+  void endedDone() { endedKind = CER_NONE; save(); }
   void dbgRunawayReady() { fullness = joy = energy = hygiene = 0; neglectTicks = RUNAWAY_TICKS; }  // test
   // test: force what the egg holds and hatch it now (serial command EGG).
   // The legendary/shiny IV guarantees only fire inside hatch(), so without
@@ -402,10 +495,11 @@ public:
   // level 337 and wraps to 81. Reached at 4d 3h; farewell is merely *offered* at
   // 3 days (level 73), so declining it to raise a stronger battler is a real
   // choice rather than an accident.
-  uint8_t level() const {
-    uint32_t l = 1 + ageMinutes / MINUTES_PER_LEVEL;
+  static uint8_t levelFor(uint32_t age, uint32_t xp) {
+    uint32_t l = 1 + (age + xp) / MINUTES_PER_LEVEL;
     return l > MAX_LEVEL ? MAX_LEVEL : (uint8_t)l;
   }
+  uint8_t level() const { return levelFor(ageMinutes, xp); }
   bool isRegistered(int16_t dex) const {
     return dex >= 1 && dex <= DEX_COUNT && (dexReg[(dex - 1) >> 3] & (1 << ((dex - 1) & 7)));
   }
@@ -505,6 +599,8 @@ private:
   uint8_t evoPen = 0;           // levels added to this creature's evolution gate
   bool retirePending = false;   // an early retire is under way; newEgg() spends it
   uint8_t neglectTicks = 0;
+  // What is still owed of a whole point on each bar; see drainMinute()
+  uint16_t owedFood = 0, owedJoy = 0, owedEne = 0, owedHyg = 0;
   uint16_t goodTicks = 0;  // racha bien cuidado: forja la DEF
   uint32_t ceremonyUntil = 0;
   uint8_t bondToday = 0;       // tope diario de subida de vinculo
@@ -517,7 +613,13 @@ private:
   uint8_t rollIV(int bonus) const;  // una tirada 8-31 empujada por el cuidado
   void rollIVs();                   // los 4, con las garantias de legendario/shiny
   uint8_t ivFromGene(uint8_t gene) const;  // migracion de guardados con genes
+  enum Pace : uint8_t { PACE_AWAKE, PACE_SCREEN_OFF, PACE_ASLEEP };
+  void drainMinute(Pace pace);      // one minute off the four bars
+  uint8_t trainStat(uint8_t st, uint8_t pts);   // returns what the stat rose
+  void clearResult();
+  uint32_t dayNo() const { return lastSeenEpoch ? lastSeenEpoch / 86400 : ageMinutes / 1440; }
   void defTick(bool resting);       // la calma forja la defensa (ver pet.cpp)
+  void bankInto(PartyMon &m) const; // everything the party keeps
   void snapshotForParty();          // copy into endedMon before newEgg() wipes it
   void checkMedals();
   void tick();

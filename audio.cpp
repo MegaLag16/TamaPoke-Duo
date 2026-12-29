@@ -79,6 +79,10 @@ static bool es8311Init() {
 static volatile uint8_t gMusic = MUS_NONE;
 static volatile uint8_t gVol = 7;
 static volatile uint32_t gGaps = 0;
+static volatile bool gQuiet = false;
+static volatile bool gAmp = false;
+static volatile bool gHush = false;      // the microphones are being played with
+static volatile uint32_t gLoudAt = 0;    // when the speaker last had something to say
 
 #define CHUNK 256             // samples per write: 16 ms
 #define DMA_MS 90             // what the I2S driver holds: 6 buffers of 240 frames
@@ -95,8 +99,8 @@ static void audioTask(void *) {
   uint32_t lastWrite = 0;
 
   for (;;) {
-    if (gOn) {
-      gSeq.music(gMusic);
+    if (gOn && !gHush) {
+      gSeq.music(gQuiet ? (uint8_t)MUS_NONE : gMusic);
     } else {
       gSeq.stop();
       xQueueReset(gQ);
@@ -108,14 +112,14 @@ static void audioTask(void *) {
 
     if (gSeq.active()) {
       tail = 0;
-      if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; lastWrite = millis(); }
+      if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = gAmp = true; lastWrite = millis(); }
     } else if (!ampOn) {
       continue;
     } else if (tail >= AMP_TAIL_MS) {
       // Only now: what was written last is still leaving the DMA buffers for
       // DMA_MS after the write returns, and cutting the amp clipped it.
       digitalWrite(PA, LOW);
-      ampOn = false;
+      ampOn = gAmp = false;
       continue;
     } else {
       tail += CHUNK * 1000 / GB_RATE;
@@ -126,10 +130,21 @@ static void audioTask(void *) {
     if (millis() - lastWrite > DMA_MS) gGaps = gGaps + 1;   // the speaker ran dry
     i2s.write((uint8_t *)buf, sizeof(buf));
     lastWrite = millis();
+    if (!tail) gLoudAt = lastWrite ? lastWrite : 1;
   }
 }
 
 uint32_t audioGaps() { return gGaps; }
+void audioQuiet(bool on) { gQuiet = on; }
+bool audioBusy() { return gAmp || (gQ && uxQueueMessagesWaiting(gQ)); }
+
+void audioHush(bool on) { gHush = on; }
+// What was written last is still being played for DMA_MS, and rings in the room.
+bool audioEcho() { return gLoudAt && millis() - gLoudAt < DMA_MS + 120; }
+bool audioMicRead(int16_t *stereo, size_t frames) {
+  size_t want = frames * 2 * sizeof(int16_t);
+  return gReady && i2s.readBytes((char *)stereo, want) == want;
+}
 
 void audioMusic(uint8_t id) { gMusic = (id < MUS_COUNT) ? id : MUS_NONE; }
 

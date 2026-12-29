@@ -1,6 +1,7 @@
 #pragma once
 // What the mini games draw with. Shared by minigames.cpp (which defines it) and
-// minigames2.cpp; nothing else should need it.
+// the files with the later games; nothing else should need it. mgkit.cpp has the
+// second half.
 #include "minigames.h"
 #include "sdmon.h"
 
@@ -35,6 +36,23 @@ void drawMe(uint8_t act, int cx, int ground, uint32_t t, int maxW, int maxH, int
 enum : int8_t { POP_YUCK = -1, POP_PERFECT = 100, POP_GOOD, POP_MISS };   // else "+n"
 void pop(int x, int y, int8_t what);
 void drawPops(uint16_t good);
+
+// ---- mgkit.cpp: what the later games share
+bool landed(const TouchEv &e);         // a finger has just come down, first or second
+bool ticked(int dt);                   // runs the clock; false: time is up
+void loseLife();
+void mgFresh(int lives, int32_t ms);   // hearts, clock, and nothing left from the round before
+void outlined(const char *s, int y, int z, uint16_t c, int cx = C);    // readable on anything
+void bubble(const char *s, int x, int y, int z);                       // something somebody says
+void say(const char *s, uint16_t c, int32_t ms = 900);  // one line, which must outlive its time on screen
+void sayPts(const char *s, int pts);                    // "... +3", in gold
+bool saying();
+void drawWord(int y, int z = 3);
+void burst(int x, int y, int n, uint16_t a, uint16_t b, float f = 1);  // bits that fly and fall
+void stepShow(int dt);                 // moves the line and the bits on: once in every step
+void drawBits();
+void ballPic(int x, int y, int r);     // a Poke Ball
+extern const char *const HEART[16];
 }  // namespace mk
 
 // ---- the games in minigames2.cpp, as minigames.cpp drives them
@@ -45,4 +63,10 @@ struct MgGame {
   void (*touch)(const TouchEv &e);
 };
 extern const MgGame MG_MORE[MG_COUNT - MG_FISH];
+// ---- minigames3.cpp: the screen before a microphone game
+void micReadyStart(bool there);
+bool micReadyFailed();                 // there is no microphone: any tap goes back
+bool micReadyTap(int x, int y);        // START
+void micReadyDone();
+void micReadyDraw(uint32_t now, const char *name, const char *const *ic, int game);
 extern const char *const *const MG_MORE_ICON[MG_COUNT - MG_FISH];

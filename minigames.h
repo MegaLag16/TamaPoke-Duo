@@ -4,19 +4,24 @@
 #include "tilt.h"
 #include "uitouch.h"
 
-// The mini games behind the MINI GAMES button. Six came first and live in
-// minigames.cpp, with the picker and the results; seven more came later and
-// live in minigames2.cpp. The sketch opens the picker, passes touches on and asks
-// for a frame.
+// The mini games behind the MINI GAMES button. The first six live in minigames.cpp,
+// with the picker and the results; the seven after them in minigames2.cpp; the ones
+// played with the microphone in minigames3.cpp; and the touch and tilt games since in
+// minigames4.cpp to minigames6.cpp (their state is in mgstate.h). The sketch opens the
+// picker, passes touches on and asks for a frame.
 enum MiniGame : uint8_t {
   MG_PATTERN = 0, MG_BERRY, MG_WHO, MG_RHYTHM, MG_MAZE, MG_HURDLES,
-  MG_FISH, MG_MATCH, MG_SURF, MG_ROCK, MG_TOSS, MG_SLOT, MG_WHACK, MG_COUNT
+  MG_FISH, MG_MATCH, MG_SURF, MG_ROCK, MG_TOSS, MG_SLOT, MG_WHACK,
+  MG_CAVE, MG_EMBER, MG_BOARD, MG_TUG, MG_BOMB, MG_ROAR, MG_SLIDE,     // by microphone
+  MG_PIN, MG_FLIP, MG_STACK, MG_SAFARI, MG_SLICE, MG_FLY, MG_DITTO, MG_SHELL, MG_WIRE,
+  MG_BRICK, MG_COUNT
 };
 enum MiniPhase : uint8_t {
   MGP_OFF = 0,
-  MGP_PICK,     // the tiles, on two pages
+  MGP_PICK,     // the tiles, a page at a time
   MGP_READY,    // tilt games: how to hold it, and START
   MGP_LEARN,    // tilt games, first time: tilt it to the right
+  MGP_HEAR,     // microphone games: the room, then a try
   MGP_PLAY,
   MGP_RESULT,
 };
@@ -38,11 +43,12 @@ static inline bool mgOpen() { return mgPhase() != MGP_OFF; }
 static inline bool mgPlaying() { return mgPhase() == MGP_PLAY; }
 
 // Layout shared with the tests
-// The first page is two rows of three; the second is two, three and two, which is
-// how seven sit best in a circle. mgTile() knows which is which.
+// The first page is two rows of three; the full ones after it are two, three and two,
+// which is how seven sit best in a circle; the last has what is left, in a row.
+// mgTile() knows which is which.
 #define MG_TILE_W 118
-#define MG_PAGES 2
-#define MG_PAGE_OF(game) ((game) < MG_FISH ? 0 : 1)
+#define MG_PAGES 5
+#define MG_PAGE_OF(game) ((game) < MG_FISH ? 0 : (game) < MG_CAVE ? 1 : (game) < MG_PIN ? 2 : (game) < MG_SHELL ? 3 : 4)
 void mgTile(int game, int &x, int &y, int &h);
 #define MG_ARROW_L 122         // the page arrows, either side of BACK
 #define MG_ARROW_R 292
@@ -83,7 +89,8 @@ struct MgMaze {
 };
 struct MgSteer { float tx, ty; bool tilting; };    // maze and surfing: -1..1, and from where
 struct MgHurdle { float x; bool on, done, hit, tall; };
-struct MgRun { float x, v, y, vy, next; int32_t stun; MgHurdle h[6]; float dustX; int32_t dustMs; };
+struct MgRun { float x, v, y, vy, next; int32_t stun; MgHurdle h[6]; float dustX; int32_t dustMs;
+  bool held; int32_t cheer; uint16_t lastHeart; float heart; bool heartOn; };
 
 extern MgCommon mg;
 extern MgPattern mgPat;

@@ -1,0 +1,10 @@
+# Name,   Type, SubType,  Offset,   Size
+# nvs is the player's save and otadata/app0 follow it: these three must never
+# move, or an update would lose every save. app0 may grow; nothing else is run
+# from flash, so there is no second app slot and no FAT partition.
+# gamesave is the ring of spare saves (save.h). 0x810000..0xFB0000 is free.
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+app0,     app,  ota_0,    0x10000,  0x800000
+gamesave, data, 0x40,     0xFB0000, 0x40000
+coredump, data, coredump, 0xFF0000, 0x10000

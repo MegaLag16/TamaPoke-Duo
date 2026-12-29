@@ -30,6 +30,9 @@
   .bar > div { height:100%; width:0; background:var(--ok); transition: width .15s; }
   code { background:#0001; padding:.1em .4em; border-radius:5px; }
   a { color:var(--accent); }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; }
+  td { padding:.35rem .5rem .35rem 0; border-top:1px solid var(--track); }
+  td:last-child { text-align:right; padding-right:0; }
   .note { font-size:.9rem; color:#6b6b76; }
 </style>
 </head>
@@ -57,7 +60,28 @@
        computer</b> rather than through a hub.</p>
   </div>
 
-  <h2><span class="num">1</span>Flash the firmware</h2>
+  <h2><span class="num">1</span>Back up your game <span class="note">(new board? skip this)</span></h2>
+  <div class="step">
+    <p>Already playing? Save a copy of your game on this computer before you update.
+       It takes a few seconds.</p>
+    <div class="row">
+      <button class="connect">Connect board</button>
+      <button id="backup" class="live" disabled>Save a copy here</button>
+      <button id="restore" class="live" disabled>Restore a copy...</button>
+      <button id="clock" class="live" disabled>Set the clock</button>
+    </div>
+    <input id="savefile" type="file" accept=".txt" hidden>
+    <p id="savemsg" class="note" role="status"></p>
+    <div id="copies" hidden>
+      <p><b>Copies on the board's memory card</b></p>
+      <table><tbody id="copyrows"></tbody></table>
+    </div>
+    <p class="note">The game also keeps copies on the microSD card by itself: the last three
+       hours you played, and one for each day of the week. They show up here once the
+       board is connected.</p>
+  </div>
+
+  <h2><span class="num">2</span>Flash the firmware</h2>
   <div class="step">
     <p>Plug the board in via USB and press install. Pick the port and wait.
        Takes about a minute. No drivers needed on any OS.</p>
@@ -73,15 +97,11 @@
        firmware is written around the save rather than over it. Tick that box
        and everything is gone, with no undo. The sprites on the microSD are
        untouched either way.<br><br>
-       <b>Want a backup first?</b> <code>EXPORT</code> on the serial console
-       prints your whole save as a block of
-       <code>IMPORT</code> lines, and pasting that block back restores it.
-       Worth doing before any update you care about.<br><br>
        A fresh board with nothing on it can be erased safely, and on a board
        that has never run TamaPoke it makes no difference either way.</p>
   </div>
 
-  <h2><span class="num">2</span>Load the sprites onto the microSD</h2>
+  <h2><span class="num">3</span>Load the sprites onto the microSD</h2>
   <div class="step">
     <p>Put a microSD into the board (it formats itself). Press <b>Connect board</b>,
        then a region. Any one of them works on its own — pick Johto or Hoenn if
@@ -90,10 +110,10 @@
     <p class="note"><b>This part is slow, and that is normal.</b> The sprites go over
        the USB serial link, so Kanto's 40 MB takes roughly <b>10–15 minutes</b>. Leave the
        tab open and the card in. The progress bar moves the whole time.</p>
-    <p class="note">Close the step-1 install tab first (only one program can use
+    <p class="note">Close the install window from step 2 first (only one program can use
        the port at a time).</p>
     <div class="row">
-      <button id="connect">Connect board</button>
+      <button class="connect">Connect board</button>
       <button id="auto" data-region="kanto" disabled>Kanto sprites (~40 MB)</button>
       <button id="autoj" data-region="johto" disabled>Johto (~27 MB)</button>
       <button id="autoh" data-region="hoenn" disabled>Hoenn (~38 MB)</button>
@@ -132,19 +152,33 @@ const log = (m) => { const el = document.getElementById('log'); el.style.display
   el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
 const supported = 'serial' in navigator;
 if (!supported) { document.getElementById('unsupported').style.display='block';
-  document.getElementById('connect').disabled = true; }
+  for (const b of document.querySelectorAll('.connect')) b.disabled = true; }
 
-let port, reader, writer, lineBuf = '';
+let port = null, reader = null, writer = null, lineBuf = '', wake = null;
+
+// Reads all the time, so that waiting for a line can give up when none comes
+async function pump() {
+  const td = new TextDecoder();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      lineBuf += td.decode(value, { stream: true });
+      if (wake) wake();
+    }
+  } catch (e) { /* unplugged, or restarting */ }
+  if (port) disconnect();
+}
 
 async function readLine(timeoutMs = 6000) {
   const deadline = Date.now() + timeoutMs;
   while (true) {
     const nl = lineBuf.indexOf('\n');
     if (nl >= 0) { const l = lineBuf.slice(0, nl).trim(); lineBuf = lineBuf.slice(nl + 1); return l; }
-    if (Date.now() > deadline) return null;
-    const { value, done } = await reader.read();
-    if (done) return null;
-    lineBuf += new TextDecoder().decode(value);
+    const left = deadline - Date.now();
+    if (left <= 0 || !port) return null;
+    await new Promise((r) => { const t = setTimeout(r, left); wake = () => { clearTimeout(t); r(); }; });
+    wake = null;
   }
 }
 
@@ -201,20 +235,191 @@ async function sendAll(items) {
   log(`Done (${done - fail}/${items.length}). Restart the board (PWR button).`);
 }
 
-document.getElementById('connect').onclick = async () => {
+const $ = (id) => document.getElementById(id);
+const all = (sel) => document.querySelectorAll(sel);
+
+async function disconnect() {
+  const p = port, r = reader, w = writer;
+  port = reader = writer = null;
+  if (wake) wake();
+  for (const b of all('.connect')) { b.disabled = false; b.textContent = 'Connect board'; }
+  for (const b of all('.live, [data-region]')) b.disabled = true;
+  $('files').disabled = true;
+  $('copies').hidden = true;
+  try { await r.cancel(); } catch (e) { /* already gone */ }
+  try { r.releaseLock(); w.releaseLock(); await p.close(); } catch (e) { /* already gone */ }
+}
+
+async function connect() {
   try {
-    port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
+    const p = await navigator.serial.requestPort();
+    await p.open({ baudRate: 115200 });
+    port = p;
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     lineBuf = '';
-    log('Connected. Press "Load sprites".');
-    for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
-    document.getElementById('files').disabled = false;
-    probeRegions();      // grey out any region that has no bundle to download
-    document.getElementById('connect').disabled = true;
-  } catch (e) { log('Could not connect: ' + e.message); }
+    pump();
+  } catch (e) { log('Could not connect: ' + e.message); say('Could not connect: ' + e.message); return; }
+  log('Connected.');
+  for (const b of all('.connect')) { b.disabled = true; b.textContent = 'Connected'; }
+  for (const b of all('[data-region]')) b.disabled = false;
+  $('files').disabled = false;
+  probeRegions();      // grey out any region that has no bundle to download
+  await saveTools();
+}
+for (const b of all('.connect')) b.onclick = connect;
+// The installer opens the port by itself, and only one of the two can have it
+document.querySelector('esp-web-install-button').addEventListener('click', () => { if (port) disconnect(); }, true);
+
+// ---------- backing up ----------
+// A copy is what EXPORT prints: IMPORT lines of hex, which any version of the
+// game takes back. It is checked here before it is called a copy.
+const say = (m) => { $('savemsg').textContent = m; };
+const send = (l) => writer.write(enc.encode(l + '\n'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function parseSave(text) {
+  const hex = [...text.matchAll(/^IMPORT ([0-9A-Fa-f]+)\s*$/gm)].map((m) => m[1]).join('');
+  if (hex.length < 20 || hex.length % 2) return null;
+  const b = Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
+  let c = 0xFFFF;
+  for (const x of b.subarray(0, -2)) {
+    c ^= x << 8;
+    for (let i = 0; i < 8; i++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xFFFF;
+  }
+  const td = new TextDecoder();
+  if (td.decode(b.subarray(0, 4)) !== 'TKPS' || c !== (b.at(-2) | (b.at(-1) << 8))) return null;
+  const f = {};
+  for (let at = 8; at < b.length - 2;) {
+    const key = td.decode(b.subarray(at + 1, at + 1 + b[at]));
+    const v = at + 1 + b[at], n = b[v + 1] | (b[v + 2] << 8);
+    f[key] = b.subarray(v + 3, v + 3 + n);
+    at = v + 3 + n;
+  }
+  const num = (k) => (f[k] || []).reduceRight((s, x) => s * 256 + x, 0);
+  const str = (k) => td.decode(f[k] || new Uint8Array());
+  const dex = num('dexn');
+  return {
+    lines: hex.match(/.{1,96}/g).map((h) => 'IMPORT ' + h),
+    what: [str('nick') || (dex > 0 && dex < 2000 ? 'Pok\u00e9mon no. ' + dex : 'an egg'),
+           'level ' + Math.min(100, 1 + Math.floor((num('age') + num('xp')) / 60)),
+           str('tnam') && 'trainer ' + str('tnam')].filter(Boolean).join(', '),
+  };
+}
+
+// Older versions drop what the USB cannot take at once, so it may need asking twice
+async function readSave() {
+  for (let i = 0; i < 8 && port; i++) {
+    lineBuf = '';
+    await send('EXPORT');
+    let text = '', l;
+    while ((l = await readLine(2500)) !== null) {
+      text += l + '\n';
+      if (l === 'IMPORT' || l === 'EXPORT FAIL') break;
+    }
+    const s = parseSave(text);
+    if (s) return s;
+    await sleep(300);
+  }
+  return null;
+}
+
+async function busy(fn) {
+  for (const b of all('.live, #copyrows button')) b.disabled = true;
+  try { await fn(); } catch (e) { say('That did not work: ' + e.message); }
+  if (port) for (const b of all('.live, #copyrows button')) b.disabled = b.id === 'clock' && !canClock;
+}
+
+let canClock = false;
+async function saveTools() {
+  canClock = false;
+  lineBuf = '';
+  await send('VER');
+  let l, now = false;
+  while ((l = await readLine(1500)) !== null && l !== 'DONE') if (l.startsWith('VER ')) now = true;
+  await busy(async () => {
+    canClock = now;
+    say(now ? 'Connected.' : 'Connected. This board has an older version: you can save a copy now and update after.');
+    if (now) await listCopies();
+  });
+}
+
+async function listCopies() {
+  const rows = [];
+  await send('COPIES');
+  for (let l; (l = await readLine(8000)) !== null && l !== 'DONE';) {
+    const m = l.match(/^COPY (\S+) (\d+) (\d+) (.*)\|(.*)\|(.*)$/);
+    if (m) rows.push({ name: m[1], seen: +m[2], what: `${m[5] || m[4]}, level ${m[3]}` + (m[6] && `, trainer ${m[6]}`) });
+  }
+  rows.sort((a, b) => b.seen - a.seen);
+  $('copies').hidden = !rows.length;
+  $('copyrows').replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr'), btn = document.createElement('button');
+    // the board's clock is local time, written as if it were UTC
+    const when = new Date(r.seen * 1000).toLocaleString([], { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+    for (const t of [when, r.what + (r.name.endsWith('-old') ? ' (before the last restore or new game)' : '')]) {
+      const td = document.createElement('td'); td.textContent = t; tr.append(td);
+    }
+    btn.textContent = 'Restore';
+    btn.onclick = () => {
+      if (confirm(`Go back to ${r.what}, saved ${when}?\n\nIt replaces the game on the board.`))
+        busy(async () => { say('Restoring...'); lineBuf = ''; await send('COPYUSE ' + r.name); await restored(); });
+    };
+    const td = document.createElement('td'); td.append(btn); tr.append(td);
+    return tr;
+  }));
+}
+
+async function restored() {
+  let l;
+  while ((l = await readLine(15000)) !== null) {
+    if (l === 'IMPORT OK') {
+      await disconnect();
+      say('Restored. The board is restarting with that game.');
+      return;
+    }
+    if (l.startsWith('IMPORT ')) break;
+  }
+  say('The board did not accept that copy. The game on it has not changed.');
+}
+
+$('backup').onclick = () => busy(async () => {
+  say('Reading the game...');
+  const s = await readSave();
+  if (!s) { say('The board did not send a complete copy. Unplug it, plug it in again and retry.'); return; }
+  const d = new Date(), two = (n) => String(n).padStart(2, '0');
+  const name = `tamapoke-save-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.txt`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([`# TamaPoke save: ${s.what}\n${s.lines.join('\n')}\nIMPORT\n`], { type: 'text/plain' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  say(`Saved as ${name} (${s.what}). It is with your downloads.`);
+});
+
+$('restore').onclick = () => $('savefile').click();
+$('savefile').onchange = async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  const s = parseSave(await file.text());
+  if (!s) { say('That file is not a complete TamaPoke save.'); return; }
+  if (!confirm(`Restore ${s.what}?\n\nIt replaces the game on the board.`)) return;
+  await busy(async () => {
+    say('Restoring...');
+    lineBuf = '';
+    // slowly: the board takes one line each time it draws the screen
+    for (const l of [...s.lines, 'IMPORT']) { await send(l); await sleep(120); }
+    await restored();
+  });
 };
+
+$('clock').onclick = () => busy(async () => {
+  const d = new Date();
+  lineBuf = '';
+  await send('TIME ' + Math.floor(d.getTime() / 1000 - d.getTimezoneOffset() * 60));
+  say(await waitFor('DONE') ? "The board's clock is set. Your streak is kept." : 'The board did not answer.');
+});
 
 // One bundle per region. The page looks beside itself first, then uses the
 // packs on DylanPDao's Pages site. GitHub release downloads cannot be used here:
@@ -264,7 +469,7 @@ async function probeRegions() {
 
 async function loadRegion(btn) {
   const region = btn.dataset.region;
-  if (!writer) { log('Connect the board first.'); return; }
+  if (!port) { log('Connect the board first.'); return; }
   btn.disabled = true;
   log(`Downloading the ${region} sprite bundle (this is the slow part)...`);
   let items;

@@ -17,6 +17,10 @@ const SaveField SAVE_FIELDS[] = {
   { "ivat", SK_U8 },    { "ivdf", SK_U8 },    { "ivsp", SK_U8 },
   { "ivhp", SK_U8 },    { "tatk", SK_U8 },    { "tdef", SK_U8 },
   { "tspe", SK_U8 },
+  { "mast", SK_BYTES }, { "star", SK_BYTES },
+  { "xp", SK_U32 },     { "xpt", SK_U16 },    { "xpd", SK_U32 },
+  { "drk", SK_U8 },     { "drkd", SK_U32 },
+  { "stp", SK_U32 },    { "stpd", SK_U32 },   { "trt", SK_U8 },     { "find", SK_BYTES },
   // moves
   { "mvs", SK_BYTES },  { "mvlv", SK_U8 },
   // flags
@@ -32,13 +36,16 @@ const SaveField SAVE_FIELDS[] = {
   { "ghi", SK_U16 },    { "shi", SK_U16 },    { "qhi", SK_U16 },
   { "mghi", SK_BYTES },
   // the banked creatures
+  { "endk", SK_U8 },    { "endm", SK_BYTES },   // one still waiting for a slot
   { "party", SK_BYTES }, { "box", SK_BYTES }, { "frnd", SK_BYTES },
+  { "fard", SK_U32 },    { "life", SK_BYTES },  { "misn", SK_BYTES },   // NOT "swpj": it lives only during a swap
   // settings, so a restored device plays the way it did
   { "lang", SK_U8 },    { "snd", SK_BOOL },   { "vol", SK_U8 },
+  { "call", SK_BOOL },
 };
 const uint16_t SAVE_FIELD_COUNT = sizeof(SAVE_FIELDS) / sizeof(SAVE_FIELDS[0]);
 
-#define MAX_VAL 768        // the box is the largest, at 18 records
+#define MAX_VAL 768        // the resting lives are the largest, at 24 records of 32
 
 static uint16_t crc16(const uint8_t *p, size_t n) {
   uint16_t c = 0xFFFF;
@@ -108,13 +115,6 @@ static void writeField(Preferences &p, const SaveField &f,
   }
 }
 
-size_t saveExportSize() {
-  size_t n = SAVE_HDR + 2;
-  for (uint16_t i = 0; i < SAVE_FIELD_COUNT; i++)
-    n += 1 + strlen(SAVE_FIELDS[i].key) + 1 + 2 + MAX_VAL / 16;
-  return n + 1024;                   // the two big blobs
-}
-
 size_t saveExport(uint8_t *out, size_t cap) {
   if (cap < SAVE_HDR + 2) return 0;
   Preferences p;
@@ -159,7 +159,8 @@ static const SaveField *fieldFor(const char *key, uint8_t kind) {
   return nullptr;
 }
 
-bool saveImport(const uint8_t *in, size_t n) {
+// Proves the whole blob parses, without writing anything.
+static bool saveValid(const uint8_t *in, size_t n) {
   if (n < SAVE_HDR + 2) return false;
   if (in[0] != SAVE_MAGIC0 || in[1] != SAVE_MAGIC1 ||
       in[2] != SAVE_MAGIC2 || in[3] != SAVE_MAGIC3) return false;
@@ -186,14 +187,35 @@ bool saveImport(const uint8_t *in, size_t n) {
     at = vat + 3 + vlen;
     seen++;
   }
-  if (at != n - 2 || seen != count) return false;
+  return at == n - 2 && seen == count;
+}
+
+int savePeek(const uint8_t *in, size_t n, const char *key, void *out, size_t cap) {
+  if (!saveValid(in, n)) return -1;
+  for (size_t at = SAVE_HDR; at + 4 <= n - 2;) {
+    uint8_t klen = in[at];
+    size_t vat = at + 1 + klen;
+    uint16_t vlen = (uint16_t)in[vat + 1] | ((uint16_t)in[vat + 2] << 8);
+    if (klen == strlen(key) && !memcmp(in + at + 1, key, klen)) {
+      if (vlen > cap) return -1;
+      memcpy(out, in + vat + 3, vlen);
+      return vlen;
+    }
+    at = vat + 3 + vlen;
+  }
+  return -1;
+}
+
+bool saveImport(const uint8_t *in, size_t n) {
+  if (!saveValid(in, n)) return false;
+  SaveTxn txn;       // cut off in here, the board goes back to what it had
 
   // PASS TWO: it parses, so commit. Cleared first, or keys the backup does not
   // contain would survive from whatever save happened to be on the device.
   Preferences p;
   p.begin("tamapoke", false);
   p.clear();
-  at = SAVE_HDR;
+  size_t at = SAVE_HDR;
   while (at + 4 <= n - 2) {
     uint8_t klen = in[at];
     char key[16] = {0};
@@ -207,4 +229,130 @@ bool saveImport(const uint8_t *in, size_t n) {
   }
   p.end();
   return true;
+}
+
+// ---------- the ring ----------
+
+struct SlotHdr {
+  uint32_t magic, seq, check;      // check = ~(magic ^ seq): a half-written one is void
+};
+#define RING_MAGIC 0x474E5254u     // "TRNG"
+#define SLOT_BODY 16               // u32 length, then the exported save
+
+static const SaveFlash *ring = nullptr;
+static uint8_t *ringBuf = nullptr;
+static uint32_t ringSlots = 0, ringSeq = 0, ringAt = 0;
+static uint8_t txnDepth = 0;
+static bool txnOpen = false;
+
+bool saveRingOn() { return ring != nullptr; }
+
+static bool slotHeader(uint32_t slot, uint32_t *seq) {
+  SlotHdr h;
+  if (!ring->read(slot * SAVE_SLOT, &h, sizeof(h))) return false;
+  if (h.magic != RING_MAGIC || h.check != ~(h.magic ^ h.seq)) return false;
+  *seq = h.seq;
+  return true;
+}
+
+// The save behind a slot's header into ringBuf. 0 if it is not whole.
+static size_t slotBody(uint32_t slot) {
+  uint32_t n = 0;
+  if (!ring->read(slot * SAVE_SLOT + SLOT_BODY, &n, 4)) return 0;
+  if (n < SAVE_HDR + 2 || n > SAVE_MAX_BYTES) return 0;
+  if (!ring->read(slot * SAVE_SLOT + SLOT_BODY + 4, ringBuf, n)) return 0;
+  return saveValid(ringBuf, n) ? n : 0;
+}
+
+static bool ringOpenNext() {
+  uint32_t slot = (ringAt + 1) % ringSlots;
+  SlotHdr h = { RING_MAGIC, ringSeq + 1, ~(RING_MAGIC ^ (ringSeq + 1)) };
+  if (!ring->erase(slot * SAVE_SLOT, SAVE_SLOT)) return false;
+  if (!ring->write(slot * SAVE_SLOT, &h, sizeof(h))) return false;
+  ringAt = slot;
+  ringSeq++;
+  return true;
+}
+
+static bool ringFill() {
+  uint32_t n = (uint32_t)saveExport(ringBuf, SAVE_MAX_BYTES);
+  uint32_t at = ringAt * SAVE_SLOT + SLOT_BODY;
+  if (!n || !ring->write(at + 4, ringBuf, n) || !ring->write(at, &n, 4)) return false;
+  return slotBody(ringAt) == n;
+}
+
+SaveTxn::SaveTxn() {
+  if (txnDepth++ || !ring) return;
+  txnOpen = ringOpenNext();
+}
+
+SaveTxn::~SaveTxn() {
+  if (--txnDepth || !txnOpen) return;
+  txnOpen = false;
+  if (ringFill()) return;
+  // The save itself is written. A slot left half done would undo it at the next
+  // start, so try the next one, and failing that take the header away.
+  uint32_t bad = ringAt;
+  if (ringOpenNext() && ringFill()) return;
+  ring->erase(bad * SAVE_SLOT, SAVE_SLOT);
+  ring->erase(ringAt * SAVE_SLOT, SAVE_SLOT);
+  Serial.println("save ring: write FAILED");
+}
+
+static bool saveExists() {
+  Preferences p;
+  return p.begin("tamapoke", true) && p.getBool("init", false);
+}
+
+SaveBoot saveRingBegin(const SaveFlash *f) {
+  ring = nullptr;
+  txnDepth = 0;
+  txnOpen = false;
+  ringSlots = ringSeq = ringAt = 0;
+  if (!f || f->size < 3 * SAVE_SLOT) return SB_NOTHING;
+  if (!ringBuf) ringBuf = (uint8_t *)ps_malloc(SAVE_MAX_BYTES);
+  if (!ringBuf) return SB_NOTHING;
+  ring = f;
+  ringSlots = f->size / SAVE_SLOT;
+
+  // The newest header, and the newest slot that is whole
+  bool any = false;
+  for (uint32_t i = 0; i < ringSlots; i++) {
+    uint32_t q;
+    if (slotHeader(i, &q) && (!any || q > ringSeq)) { any = true; ringSeq = q; ringAt = i; }
+  }
+  if (!any) {
+    ringAt = ringSlots - 1;
+    if (saveExists()) { SaveTxn first; }      // a save from before there was a ring
+    return SB_NOTHING;
+  }
+  const bool cut = slotBody(ringAt) == 0;
+  if (!cut && saveExists()) return SB_FINE;
+
+  uint32_t bestSeq = 0, best = ringSlots;
+  for (uint32_t i = 0; i < ringSlots; i++) {
+    uint32_t q;
+    if (slotHeader(i, &q) && (best == ringSlots || q > bestSeq) && slotBody(i)) {
+      best = i;
+      bestSeq = q;
+    }
+  }
+  if (best == ringSlots) {
+    if (saveExists()) { SaveTxn first; }
+    return SB_STUCK;
+  }
+  size_t n = slotBody(best);
+  // saveImport opens a slot, writes the save and closes the slot: cut off again
+  // in here, the next start finds the same whole slot and does this over. The
+  // blob is in ringBuf, which closing reuses, but only after it has been read.
+  if (!saveImport(ringBuf, n)) return SB_STUCK;
+  return cut ? SB_ROLLED_BACK : SB_BROUGHT_BACK;
+}
+
+void saveRingErase() {
+  if (!ring) return;
+  // Newest last: cut off half way, what is left is still the latest save
+  for (uint32_t i = 1; i <= ringSlots; i++)
+    ring->erase((ringAt + i) % ringSlots * SAVE_SLOT, SAVE_SLOT);
+  txnOpen = false;                   // nothing to close any more
 }
